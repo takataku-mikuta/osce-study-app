@@ -628,3 +628,6 @@ const OSCE_TASKS = [
     ]
   }
 ];
+
+// 課題1〜8の番号順に統一（プルダウン・一覧すべて番号順にする）
+OSCE_TASKS.sort((a, b) => Number(a.id.replace("task", "")) - Number(b.id.replace("task", "")));

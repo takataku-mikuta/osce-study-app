@@ -127,14 +127,72 @@ summaryToggle.addEventListener("click", () => {
 
 // ==================== ホーム画面の描画 ====================
 const GROUP_META = [
-  { key: "listen", label: "聞く系（情報収集）", shape: "●", cls: "label-listen" },
-  { key: "explain", label: "説明する系（服薬指導・情報提供）", shape: "■", cls: "label-explain" },
-  { key: "home", label: "在宅訪問と医師報告", shape: "◆", cls: "label-home" }
+  { key: "listen", label: "聞く系（情報収集）", shortLabel: "● 聞く系", shape: "●", cls: "label-listen" },
+  { key: "explain", label: "説明する系（服薬指導・情報提供）", shortLabel: "■ 説明系", shape: "■", cls: "label-explain" },
+  { key: "home", label: "在宅訪問と医師報告", shortLabel: "◆ 在宅・医師", shape: "◆", cls: "label-home" }
 ];
+
+let homeSortMode = "number"; // "number" | "group"
+const sortNumberBtn = document.getElementById("sort-number-btn");
+const sortGroupBtn = document.getElementById("sort-group-btn");
+
+if (sortNumberBtn && sortGroupBtn) {
+  sortNumberBtn.addEventListener("click", () => {
+    homeSortMode = "number";
+    sortNumberBtn.classList.add("active");
+    sortGroupBtn.classList.remove("active");
+    renderHome();
+  });
+  sortGroupBtn.addEventListener("click", () => {
+    homeSortMode = "group";
+    sortGroupBtn.classList.add("active");
+    sortNumberBtn.classList.remove("active");
+    renderHome();
+  });
+}
+
+function createTaskCard(task, showGroupTag) {
+  const weakCount = countTaskWeak(task);
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "task-card";
+  btn.dataset.task = task.id;
+
+  const gm = GROUP_META.find(g => g.key === task.group);
+  const groupChip = showGroupTag && gm
+    ? `<span class="task-group-chip chip-${task.group}">${gm.shortLabel}</span>`
+    : "";
+
+  const rightBadge = weakCount > 0
+    ? `<span class="task-weak-chip">! 弱点 ${weakCount}件</span>`
+    : `<span class="task-diff-chip">${task.diffBadge}</span>`;
+
+  btn.innerHTML = `
+    <div class="task-card-top">
+      <div class="task-card-left">
+        <span class="task-num">${task.num}</span>
+        ${groupChip}
+      </div>
+      ${rightBadge}
+    </div>
+    <div class="task-name">${task.title}</div>
+    <div class="task-meta">${task.homeMeta}</div>
+  `;
+  btn.addEventListener("click", () => openTask(task.id));
+  return btn;
+}
 
 function renderHome() {
   updateHeaderWeakCount();
   homeGroups.innerHTML = "";
+
+  if (homeSortMode === "number") {
+    const grid = document.createElement("div");
+    grid.className = "task-grid";
+    OSCE_TASKS.forEach(task => grid.appendChild(createTaskCard(task, true)));
+    homeGroups.appendChild(grid);
+    return;
+  }
 
   GROUP_META.forEach(gm => {
     const tasks = OSCE_TASKS.filter(t => t.group === gm.key);
@@ -148,29 +206,7 @@ function renderHome() {
 
     const grid = document.createElement("div");
     grid.className = "task-grid";
-
-    tasks.forEach(task => {
-      const weakCount = countTaskWeak(task);
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "task-card";
-      btn.dataset.task = task.id;
-
-      const rightBadge = weakCount > 0
-        ? `<span class="task-weak-chip">! 弱点 ${weakCount}件</span>`
-        : `<span class="task-diff-chip">${task.diffBadge}</span>`;
-
-      btn.innerHTML = `
-        <div class="task-card-top">
-          <span class="task-num">${task.num}</span>
-          ${rightBadge}
-        </div>
-        <div class="task-name">${task.title}</div>
-        <div class="task-meta">${task.homeMeta}</div>
-      `;
-      btn.addEventListener("click", () => openTask(task.id));
-      grid.appendChild(btn);
-    });
+    tasks.forEach(task => grid.appendChild(createTaskCard(task, false)));
 
     groupDiv.appendChild(grid);
     homeGroups.appendChild(groupDiv);

@@ -226,9 +226,56 @@ body {
 .section-heading {
   display: flex;
   justify-content: space-between;
-  align-items: baseline;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-bottom: 12px;
 }
+
+.home-sort-switch {
+  display: inline-flex;
+  background: #e2eaf4;
+  padding: 3px;
+  border-radius: 9px;
+  gap: 3px;
+}
+
+.sort-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.sort-btn.active {
+  background: var(--surface);
+  color: var(--navy);
+  border: 1px solid var(--navy);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+}
+
+.task-card-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.task-group-chip {
+  font-size: 11px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 6px;
+}
+
+.task-group-chip.chip-listen { background: var(--navy-soft); color: var(--navy); }
+.task-group-chip.chip-explain { background: var(--teal-soft); color: var(--teal); }
+.task-group-chip.chip-home { background: var(--purple-soft); color: var(--purple); }
 
 .section-heading h2 {
   font-size: 17px;
