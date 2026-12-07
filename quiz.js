@@ -190,6 +190,7 @@
         tag: `${i + 1}→${i + 2}番目（全${items.length}）`,
         choices: shuffle([ans.text, ...wrongs]),
         answer: ans.text,
+        hint: ans.hint || "",
         itemId: ans.id
       });
     }
@@ -251,6 +252,7 @@
         sub: `<ol class="flow-items compact">${listHtml}</ol>`,
         choices: shuffle([it.text, ...wrongs]),
         answer: it.text,
+        hint: it.hint || "",
         itemId: it.id
       };
     });
@@ -278,6 +280,7 @@
           tag: `${X.num} と ${Y.num}`,
           choices: shuffle([it.text, ...wrongs]),
           answer: it.text,
+          hint: it.hint || "",
           itemId: it.id
         });
       });
@@ -435,10 +438,12 @@
         revealed = true;
         stop();
         elapsedMs = Math.min(performance.now() - qStart, state.limitSec ? state.limitSec * 1000 : Infinity);
+        const hintHtml = q.hint ? `<div class="recall-answer-hint">言い方例：${esc(q.hint)}</div>` : "";
         choicesEl.innerHTML = `
           <div class="recall-answer-box">
             <div class="recall-answer-label">${timedOut ? "時間切れ！ 正解はこちら" : "正解"}</div>
             <div class="recall-answer-text">${esc(q.answer)}</div>
+            ${hintHtml}
           </div>
           <div class="recall-judge-row">
             <button class="recall-judge-btn ok" id="q-self-ok" type="button">○ 言えた（次へ）</button>

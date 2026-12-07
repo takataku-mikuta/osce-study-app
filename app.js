@@ -115,14 +115,23 @@ document.getElementById("nav-weak-btn").addEventListener("click", () => {
   showView(viewWeak);
 });
 
-// 3つの型の折りたたみ
+// 3つの型の折りたたみ（開閉状態を端末保存）
+const STORAGE_SUMMARY_KEY = "osce_summary_collapsed_v1";
 const summaryToggle = document.getElementById("summary-toggle");
 const summaryBody = document.getElementById("summary-body");
 const summaryLabel = document.getElementById("summary-toggle-label");
+try {
+  if (localStorage.getItem(STORAGE_SUMMARY_KEY) === "1") {
+    summaryBody.classList.add("hidden");
+    summaryToggle.setAttribute("aria-expanded", "false");
+    summaryLabel.textContent = "ひらく ▼";
+  }
+} catch {}
 summaryToggle.addEventListener("click", () => {
   const hidden = summaryBody.classList.toggle("hidden");
   summaryToggle.setAttribute("aria-expanded", String(!hidden));
   summaryLabel.textContent = hidden ? "ひらく ▼" : "閉じる ▲";
+  try { localStorage.setItem(STORAGE_SUMMARY_KEY, hidden ? "1" : "0"); } catch {}
 });
 
 // ==================== ホーム画面の描画 ====================

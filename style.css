@@ -1645,6 +1645,31 @@ body {
   color: var(--text);
 }
 
+.recall-answer-hint {
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--muted);
+  background: #ffffff;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+
+.cheat-box {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #f8fafd;
+  border: 1px dashed var(--border);
+  font-size: 12.5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.cheat-row strong {
+  color: var(--navy);
+}
+
 .recall-judge-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
