@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>オスキー かたまり練習アプリ</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <!-- トップナビゲーション -->
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand" id="brand-home" role="button" tabindex="0">
+        <span class="brand-mark" aria-hidden="true">Rx</span>
+        <div>
+          <h1 class="brand-title">オスキー かたまり練習</h1>
+          <p class="brand-sub">3つの型と「違い」で覚える</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button class="pill-btn" id="nav-weak-btn" type="button">
+          <span class="badge-icon" aria-hidden="true">!</span>
+          <span>よく抜ける</span>
+          <span class="pill-count" id="header-weak-count">0</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="app-main">
+
+    <!-- ==================== ホーム画面 ==================== -->
+    <section id="view-home" class="view active" aria-label="ホーム画面">
+
+      <!-- 3つの型サマリー -->
+      <div class="summary-card">
+        <button class="summary-toggle" id="summary-toggle" type="button" aria-expanded="true">
+          <span class="summary-title">■ まず押さえる「3つの型」</span>
+          <span class="toggle-label" id="summary-toggle-label">閉じる ▲</span>
+        </button>
+        <div class="summary-body" id="summary-body">
+          <div class="type-grid">
+            <div class="type-pill type-listen">
+              <div class="type-pill-head">
+                <span class="type-tag">聞く系</span>
+                <span class="type-nums">課題 1・3・5</span>
+              </div>
+              <p>症状 → 気持ち → 体質 → ほかの薬 → たばこ酒</p>
+            </div>
+            <div class="type-pill type-explain">
+              <div class="type-pill-head">
+                <span class="type-tag">説明系</span>
+                <span class="type-nums">課題 2・4・6</span>
+              </div>
+              <p>症状と気持ち → 薬の説明5つ → 安全確認3つ</p>
+            </div>
+            <div class="type-pill type-home">
+              <div class="type-pill-head">
+                <span class="type-tag">在宅・医師</span>
+                <span class="type-nums">課題 7・8</span>
+              </div>
+              <p>7で体調・生活・服薬を聞き → 8で報告と提案</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 8課題一覧（動的描画） -->
+      <div class="section-heading">
+        <h2>課題を選んで練習する</h2>
+        <span class="hint-text">全8課題・自動保存つき</span>
+      </div>
+
+      <div id="home-groups"></div>
+
+    </section>
+
+    <!-- ==================== 練習画面 ==================== -->
+    <section id="view-practice" class="view" aria-label="練習画面">
+
+      <div class="practice-top">
+        <button class="back-btn" id="btn-back-home" type="button">← 一覧へ</button>
+        <div class="practice-title-wrap">
+          <span class="task-type-badge" id="practice-type-badge">聞く系</span>
+          <h2 id="practice-title"></h2>
+        </div>
+      </div>
+
+      <!-- モード切替タブ -->
+      <div class="mode-switch" role="tablist" aria-label="練習モード切替">
+        <button class="mode-tab active" id="tab-solo" role="tab" aria-selected="true" type="button">
+          1人暗記（隠しめくり）
+        </button>
+        <button class="mode-tab" id="tab-pair" role="tab" aria-selected="false" type="button">
+          2人チェック（採点）
+        </button>
+      </div>
+
+      <!-- 5分タイマーバー -->
+      <div class="timer-bar" id="timer-bar">
+        <div class="timer-left">
+          <span class="timer-display" id="timer-display">05:00</span>
+          <span class="timer-phase" id="timer-phase">目安：導入 1分 ／ 本題 3分 ／ 締め 1分</span>
+        </div>
+        <div class="timer-controls">
+          <button class="timer-btn primary" id="timer-start-btn" type="button">開始</button>
+          <button class="timer-btn" id="timer-reset-btn" type="button">リセット</button>
+        </div>
+      </div>
+
+      <!-- 進捗と一括操作 -->
+      <div class="progress-row">
+        <div class="progress-text" id="progress-text">進み具合：0 / 0 項目</div>
+        <div class="solo-actions" id="solo-actions">
+          <button class="mini-btn" id="btn-hide-all" type="button">全部かくす</button>
+          <button class="mini-btn" id="btn-show-all" type="button">全部ひらく</button>
+        </div>
+        <div class="pair-actions hidden" id="pair-actions">
+          <button class="mini-btn danger-outline" id="btn-send-unchecked" type="button">未チェックを弱点へ</button>
+          <button class="mini-btn" id="btn-clear-checks" type="button">解除</button>
+        </div>
+      </div>
+
+      <!-- この課題だけの違いバナー -->
+      <div class="diff-banner" id="diff-banner">
+        <div class="diff-banner-title" id="diff-banner-title">★ この課題の追加ポイント</div>
+        <p id="diff-banner-text"></p>
+      </div>
+
+      <!-- 塊カード一覧（動的描画） -->
+      <div class="chunk-stack" id="chunk-stack"></div>
+
+      <!-- 全体を通して（態度チェック・折りたたみ） -->
+      <div class="attitude-card" id="attitude-card">
+        <button class="attitude-toggle" id="attitude-toggle" type="button" aria-expanded="false">
+          <span>■ 全体を通して（態度・話し方のチェック）</span>
+          <span class="toggle-label" id="attitude-toggle-label">ひらく ▼</span>
+        </button>
+        <div class="attitude-body hidden" id="attitude-body"></div>
+      </div>
+
+    </section>
+
+    <!-- ==================== よく抜ける項目画面 ==================== -->
+    <section id="view-weak" class="view" aria-label="よく抜ける項目リスト">
+      <div class="practice-top">
+        <button class="back-btn" id="btn-weak-back" type="button">← 一覧へ</button>
+        <div class="practice-title-wrap">
+          <span class="task-type-badge badge-weak">直前見直し</span>
+          <h2>よく抜ける項目リスト</h2>
+        </div>
+      </div>
+
+      <div class="weak-header-row">
+        <p class="weak-intro">「！弱点」を押した項目が自動で端末に保存されます。本番直前はここだけ見直せます。</p>
+        <button class="mini-btn hidden" id="btn-weak-clear-all" type="button">すべて解除</button>
+      </div>
+
+      <div class="weak-list" id="weak-list"></div>
+    </section>
+
+  </main>
+
+  <!-- トースト通知 -->
+  <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
