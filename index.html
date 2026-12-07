@@ -4,12 +4,13 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="theme-color" content="#1b365d">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="オスキー練習">
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <title>オスキー かたまり練習アプリ</title>
-  <link rel="stylesheet" href="style.css?v=20261207d">
+  <link rel="stylesheet" href="style.css?v=20261207e">
 </head>
 <body>
 
@@ -28,9 +29,10 @@
           <span aria-hidden="true">◎</span>
           <span>1人テスト</span>
         </button>
-        <button class="pill-btn" id="nav-weak-btn" type="button">
+        <button class="pill-btn" id="nav-weak-btn" type="button" aria-label="よく抜ける項目リスト">
           <span class="badge-icon" aria-hidden="true">!</span>
-          <span class="pill-label">よく抜ける</span>
+          <span class="pill-label-full">よく抜ける</span>
+          <span class="pill-label-short">弱点</span>
           <span class="pill-count" id="header-weak-count">0</span>
         </button>
       </div>
@@ -73,8 +75,8 @@
             </div>
           </div>
           <div class="cheat-box">
-            <div class="cheat-row"><strong>全課題のはじめ 4つ：</strong>あいさつ → 自己紹介（姓と実習生） → 相手氏名フルネーム → 目的と同意（市販薬5・6は氏名なし）</div>
-            <div class="cheat-row"><strong>全課題のおわり 3つ：</strong>質問・言い忘れ確認 → 記録し指導薬剤師へ伝達（在宅7は医師等へ共有） → しめくくり</div>
+            <div class="cheat-row"><strong>基本のはじめ 4つ：</strong>あいさつ → 自己紹介（フルネームか姓＋実習生） → 相手氏名フルネーム → 目的と同意（※市販薬5・6は氏名なし／医師8は「医師氏名→自己紹介→指導薬剤師と協議→目的と都合」）</div>
+            <div class="cheat-row"><strong>基本のおわり 3つ：</strong>質問・言い忘れ確認 → 記録し指導薬剤師へ伝達（在宅7は医師等へ共有） → しめくくり（※市販薬6の最後は購入意思の確認／医師8は指導薬剤師へ報告＋会話終了の2つ）</div>
           </div>
         </div>
       </div>
@@ -131,6 +133,7 @@
         <div class="progress-text" id="progress-text">進み具合：0 / 0 項目</div>
         <div class="solo-actions" id="solo-actions">
           <button class="mini-btn" id="btn-hide-all" type="button">全部かくす</button>
+          <button class="mini-btn diff-filter-btn" id="btn-hide-diff" type="button">★違いだけかくす</button>
           <button class="mini-btn" id="btn-show-all" type="button">全部ひらく</button>
         </div>
         <div class="pair-actions hidden" id="pair-actions">
@@ -157,6 +160,16 @@
         <div class="attitude-body hidden" id="attitude-body"></div>
       </div>
 
+      <!-- 画面下部の完了アクションバー -->
+      <div class="practice-bottom-bar">
+        <button class="back-btn" id="btn-bottom-back" type="button">← 一覧へ</button>
+        <div class="practice-bottom-right">
+          <button class="mini-btn" id="btn-bottom-hide-all" type="button">もう一度全部かくす</button>
+          <button class="mini-btn danger-outline hidden" id="btn-bottom-send-unchecked" type="button">未チェックを弱点へ</button>
+          <button class="mini-btn test-jump-btn" id="btn-bottom-to-test" type="button">◎ 声出しテスト</button>
+        </div>
+      </div>
+
     </section>
 
     <!-- ==================== よく抜ける項目画面 ==================== -->
@@ -170,8 +183,11 @@
       </div>
 
       <div class="weak-header-row">
-        <p class="weak-intro">「！弱点」を押した項目が自動で端末に保存されます。本番直前はここだけ見直せます。</p>
-        <button class="mini-btn hidden" id="btn-weak-clear-all" type="button">すべて解除</button>
+        <p class="weak-intro">「！弱点」を押した項目が自動で端末に保存されます。本番直前は答えをかくして最終確認できます。</p>
+        <div class="weak-header-actions">
+          <button class="mini-btn hidden" id="btn-weak-toggle-hide" type="button">答えをかくす</button>
+          <button class="mini-btn hidden" id="btn-weak-clear-all" type="button">すべて解除</button>
+        </div>
       </div>
 
       <div class="weak-list" id="weak-list"></div>
@@ -190,17 +206,17 @@
       <!-- 3つのテスト切替タブ -->
       <div class="test-mode-tabs" role="tablist" aria-label="テスト種類">
         <button class="test-mode-tab active" data-test-tab="quiz" role="tab" aria-selected="true" type="button">
-          ① スピード小テスト
+          ① 小テスト
         </button>
         <button class="test-mode-tab" data-test-tab="voice" role="tab" aria-selected="false" type="button">
-          ② 声出し自動判定
+          ② 声出し判定
         </button>
         <button class="test-mode-tab" data-test-tab="record" role="tab" aria-selected="false" type="button">
-          ③ 動画・音声見返し
+          ③ 録画・見返し
         </button>
       </div>
 
-      <!-- パネル①：声出し自動判定テスト -->
+      <!-- パネル②：声出し自動判定テスト -->
       <div id="test-panel-voice" class="test-panel hidden">
         <div class="test-control-card">
           <div class="test-select-row">
@@ -210,11 +226,13 @@
           <div class="voice-bar">
             <span class="timer-display" id="voice-timer">05:00</span>
             <div class="timer-controls">
-              <button class="timer-btn primary" id="voice-start-btn" type="button">● マイク開始（5分計測）</button>
+              <button class="timer-btn primary" id="voice-start-btn" type="button">● マイク開始（5分）</button>
+              <button class="timer-btn hidden" id="voice-manual-timer-btn" type="button">⏱ タイマーのみ開始</button>
               <button class="timer-btn" id="voice-reset-btn" type="button">リセット</button>
             </div>
           </div>
           <p class="voice-status" id="voice-status">待機中（押すと5分タイマーと音声判定が始まります）</p>
+          <div class="ios-help-box hidden" id="voice-help-box"></div>
           <div class="voice-transcript-box">
             <div class="voice-transcript-label">認識されたあなたの言葉（リアルタイム）</div>
             <div class="voice-transcript-text" id="voice-transcript">マイク開始を押して、本番どおりに声に出して話してください。</div>
@@ -250,6 +268,12 @@
       <div id="test-panel-record" class="test-panel hidden">
         <div class="test-control-card">
           <div class="test-select-row">
+            <label for="rec-task-select">練習する課題：</label>
+            <select id="rec-task-select" class="app-select"></select>
+            <button class="mini-btn" id="rec-flow-toggle" type="button">塊メモを見る</button>
+          </div>
+          <div id="rec-flow-box" class="rec-flow-box hidden"></div>
+          <div class="test-select-row">
             <label for="rec-kind-select">記録タイプ：</label>
             <select id="rec-kind-select" class="app-select">
               <option value="video">自撮り動画（表情・目線・声を確認）</option>
@@ -257,14 +281,18 @@
             </select>
           </div>
           <div class="voice-bar">
-            <span class="timer-display" id="rec-timer">00:00</span>
+            <div class="rec-timer-wrap">
+              <span class="timer-display" id="rec-timer">00:00</span>
+              <span class="timer-phase" id="rec-timer-sub">／ 目安 05:00</span>
+            </div>
             <div class="timer-controls">
               <button class="timer-btn primary" id="rec-start-btn" type="button">● 録画・録音開始</button>
               <button class="timer-btn" id="rec-stop-btn" type="button" disabled>■ 停止して見返す</button>
             </div>
           </div>
           <p class="voice-status" id="rec-status">待機中（カメラやマイクのデータは外部に送られません）</p>
-          <video id="rec-preview-video" class="rec-video hidden" autoplay muted playsinline></video>
+          <div class="ios-help-box hidden" id="rec-help-box"></div>
+          <video id="rec-preview-video" class="rec-video rec-preview-mirror hidden" autoplay muted playsinline></video>
         </div>
 
         <div id="rec-playback-wrap" class="rec-playback-wrap hidden">
@@ -286,9 +314,9 @@
   <!-- トースト通知 -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=20261207d"></script>
-  <script src="app.js?v=20261207d"></script>
-  <script src="test.js?v=20261207d"></script>
-  <script src="quiz.js?v=20261207d"></script>
+  <script src="data.js?v=20261207e"></script>
+  <script src="app.js?v=20261207e"></script>
+  <script src="test.js?v=20261207e"></script>
+  <script src="quiz.js?v=20261207e"></script>
 </body>
 </html>

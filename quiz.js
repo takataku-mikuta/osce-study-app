@@ -10,7 +10,7 @@
     {
       key: "missing",
       name: "② 抜けさがし（スキマ時間用）",
-      desc: "塊の中で1つだけ「？？？」になった項目を当てる（自己判定・4択を選べる）"
+      desc: "塊や流れの中で1つだけ「？？？」になった項目を当てる（自己判定・4択を選べる）"
     }
   ];
 
@@ -31,6 +31,7 @@
 
   let state = null;
   let lastMode = null;
+  let isFlowListOpen = false;
   let tickId = null;
   let advanceId = null;
 
@@ -50,7 +51,7 @@
   function getTask(id) { return findTask(id) || OSCE_TASKS[0]; }
   function flatItems(task) {
     const out = [];
-    task.chunks.forEach(c => c.items.forEach(i => out.push(Object.assign({}, i, { chunkTitle: c.title }))));
+    task.chunks.forEach(c => c.items.forEach(i => out.push(Object.assign({}, i, { chunkTitle: c.title, chunkStep: c.step }))));
     return out;
   }
   function uniqueTexts(list, exclude) {
@@ -80,6 +81,7 @@
     return `missing:${sc}:${opt.speed}:${opt.answer}`;
   }
   function isBetter(a, b) {
+    if (a.correct <= 0) return false;
     if (!b) return true;
     const rateA = a.correct / Math.max(1, a.total);
     const rateB = b.correct / Math.max(1, b.total);
@@ -95,9 +97,13 @@
     const all = loadBest();
     const key = bestKey(mode, taskId, opt);
     const prev = all[key];
-    const better = isBetter(rec, prev);
-    if (better) { all[key] = rec; saveBest(all); }
-    return { better, prev };
+    const isFirstRecord = !prev && rec.correct > 0;
+    const better = Boolean(prev) && isBetter(rec, prev);
+    if (isFirstRecord || better) {
+      all[key] = rec;
+      saveBest(all);
+    }
+    return { better, isFirstRecord, prev };
   }
 
   // ==================== 停止・モード選択画面 ====================
@@ -106,16 +112,20 @@
     if (advanceId) { clearTimeout(advanceId); advanceId = null; }
   }
 
-  function renderSetup() {
+  function renderSetup(keepFlowOpen) {
     stop();
     state = null;
     setupEl.classList.remove("hidden");
-    area.innerHTML = "";
+    if (!keepFlowOpen) {
+      isFlowListOpen = false;
+      area.innerHTML = "";
+    }
     modeGrid.innerHTML = "";
     const best = loadBest();
 
     MODES.forEach(m => {
       const opt = modeOpts[m.key];
+      const scopeHint = opt.scope === "all" ? "［全8課題ランダム］" : `［${getTask(taskSelect.value).num}］`;
       const b = best[bestKey(m.key, taskSelect.value, opt)];
       const btn = document.createElement("button");
       btn.type = "button";
@@ -123,19 +133,28 @@
       btn.innerHTML = `
         <div class="qm-name">${m.name}</div>
         <div class="qm-desc">${m.desc}</div>
-        <div class="qm-best">${esc(bestText(b))}</div>
+        <div class="qm-best">${esc(scopeHint)} ${esc(bestText(b))}</div>
       `;
       btn.addEventListener("click", () => renderModeConfig(m.key));
       modeGrid.appendChild(btn);
     });
+
+    if (keepFlowOpen && isFlowListOpen) {
+      renderFlowList(false);
+    }
   }
 
   // ==================== モード別設定画面 ====================
   function renderModeConfig(modeKey) {
+    const m = MODES.find(x => x.key === modeKey);
+    if (!m) {
+      renderSetup();
+      return;
+    }
     stop();
+    isFlowListOpen = false;
     lastMode = modeKey;
     setupEl.classList.add("hidden");
-    const m = MODES.find(x => x.key === modeKey);
     const opt = modeOpts[modeKey];
     const best = loadBest();
 
@@ -200,10 +219,13 @@
       document.getElementById("cfg-best-text").textContent = bestText(b);
     }
 
-    document.getElementById("cfg-back").addEventListener("click", renderSetup);
+    document.getElementById("cfg-back").addEventListener("click", () => renderSetup(false));
     const sel = document.getElementById("cfg-task");
     sel.addEventListener("change", () => {
       taskSelect.value = sel.value;
+      if (typeof window.__osceSyncTestTask === "function") {
+        window.__osceSyncTestTask(sel.value, "quiz");
+      }
       updateBestLine();
     });
 
@@ -224,10 +246,11 @@
     updateBestLine();
 
     document.getElementById("cfg-start").addEventListener("click", () => startMode(modeKey));
-    window.scrollTo({ top: 0, behavior: "instant" });
+    window.scrollTo(0, 0);
   }
 
-  function renderFlowList() {
+  function renderFlowList(shouldScroll) {
+    isFlowListOpen = true;
     const task = getTask(taskSelect.value);
     area.innerHTML = `
       <div class="quiz-card">
@@ -243,41 +266,64 @@
             </ol>
           </div>`).join("")}
       </div>`;
-    document.getElementById("qf-close").addEventListener("click", () => { area.innerHTML = ""; });
-    area.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById("qf-close").addEventListener("click", () => {
+      isFlowListOpen = false;
+      area.innerHTML = "";
+    });
+    if (shouldScroll !== false) {
+      area.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   }
 
   function startMode(key) {
+    if (!MODES.some(x => x.key === key)) {
+      renderSetup(false);
+      return;
+    }
     stop();
+    isFlowListOpen = false;
     lastMode = key;
     setupEl.classList.add("hidden");
     const opt = Object.assign({}, modeOpts[key]);
     const task = opt.scope === "all" ? null : getTask(taskSelect.value);
     if (key === "flash") startFlash(task, opt);
     else if (key === "missing") startMissing(task, opt);
-    window.scrollTo({ top: 0, behavior: "instant" });
+    window.scrollTo(0, 0);
   }
 
-  // ==================== ① 1分フラッシュ（塊・違いを全部思い浮かべる） ====================
+  // ==================== ① 1分フラッシュ（全159項目・1項目塊も網羅） ====================
   function buildFlashCards(task) {
     const targetTasks = task ? [task] : OSCE_TASKS;
     const cards = [];
 
     targetTasks.forEach(t => {
-      // 各塊（項目2つ以上のメイン塊）
-      t.chunks.forEach(c => {
+      t.chunks.forEach((c, cIdx) => {
         if (c.items.length >= 2) {
           cards.push({
             taskNum: t.num,
             taskTitle: t.title,
             tag: `${t.num}・${c.step}`,
             title: `${c.title}（${c.items.length}つ）`,
-            prompt: `${t.num}「${t.title}」の【${c.title}】を ${c.items.length}つ 思い浮かべて！`,
+            items: c.items
+          });
+        } else if (c.items.length === 1) {
+          // 1項目塊（気持ち・生活習慣）は見出しでネタバレしないよう前後の流れから問う
+          const prevChunk = t.chunks[cIdx - 1];
+          const nextChunk = t.chunks[cIdx + 1];
+          const contextLabel = prevChunk && nextChunk
+            ? `「${prevChunk.title}」と「${nextChunk.title}」の間にある【${c.step}】（1つ）`
+            : `【${c.step}】（1つ）`;
+          cards.push({
+            taskNum: t.num,
+            taskTitle: t.title,
+            tag: `${t.num}・${c.step}（抜けやすい1項目）`,
+            title: contextLabel,
             items: c.items
           });
         }
       });
-      // この課題だけの違い（2つ以上ある課題）
+
+      // この課題だけの違い（2つ以上ある課題は違い総まとめカードも追加）
       const diffs = flatItems(t).filter(i => i.isDiff);
       if (diffs.length >= 2) {
         cards.push({
@@ -285,7 +331,6 @@
           taskTitle: t.title,
           tag: `${t.num}・★違いまとめ`,
           title: `★この課題の追加・注目ポイント（${diffs.length}つ）`,
-          prompt: `${t.num}「${t.title}」の【★他課題との違い】を ${diffs.length}つ 思い浮かべて！`,
           items: diffs
         });
       }
@@ -434,41 +479,68 @@
     const pct = Math.round((correct / Math.max(1, totalItems)) * 100);
     const timeMs = state.log.reduce((s, l) => s + l.ms, 0);
     const taskId = state.task ? state.task.id : "all";
-    const { better, prev } = recordBest("flash", taskId, state.opt, { correct, total: totalItems, timeMs });
+    const { better, isFirstRecord, prev } = recordBest("flash", taskId, state.opt, { correct, total: totalItems, timeMs });
 
     renderResult({
       title: `① 1分フラッシュ：${state.task ? `${state.task.num} ${state.task.title}` : "全8課題ランダム"}`,
-      scoreLine: `${correct} / ${totalItems} 項目言えた（${pct}%）`,
+      scoreLine: `${correct} / ${totalItems} チェック言えた（${pct}%）`,
       subLine: `合計 ${fmtMs(timeMs)}（${state.log.length}お題）`,
-      better, prevText: bestText(prev),
+      better, isFirstRecord, prevText: bestText(prev),
       rows: rows.join(""),
       weakIds
     });
   }
 
-  // ==================== ② 抜けさがし（自己判定 / 4択） ====================
+  // ==================== ② 抜けさがし（全159項目・1項目塊も前後の流れから出題） ====================
   function buildMissingQuestions(task) {
     const targetTasks = task ? [task] : OSCE_TASKS;
     const pool = [];
 
     targetTasks.forEach(t => {
       const all = flatItems(t);
-      t.chunks.filter(c => c.items.length >= 2).forEach(c => {
-        c.items.forEach(it => {
-          const listHtml = c.items.map(x => x.id === it.id
-            ? `<li class="flow-gap">？？？</li>`
-            : `<li>${esc(x.text)}</li>`).join("");
-          const wrongs = uniqueTexts(shuffle(all.filter(x => x.chunkTitle !== c.title)), it.text).slice(0, 3);
+      t.chunks.forEach((c, cIdx) => {
+        if (c.items.length >= 2) {
+          c.items.forEach(it => {
+            const listHtml = c.items.map(x => x.id === it.id
+              ? `<li class="flow-gap">？？？</li>`
+              : `<li>${esc(x.text)}</li>`).join("");
+            const wrongs = uniqueTexts(shuffle(all.filter(x => x.chunkTitle !== c.title)), it.text).slice(0, 3);
+            pool.push({
+              prompt: `${t.num}「${t.title}」の塊【${c.title}】で抜けている項目は？`,
+              tag: `${t.num}・${c.title}`,
+              sub: `<ol class="flow-items compact">${listHtml}</ol>`,
+              choices: shuffle([it.text, ...wrongs]),
+              answer: it.text,
+              hint: it.hint || "",
+              itemId: it.id
+            });
+          });
+        } else if (c.items.length === 1) {
+          // 1項目塊（気持ち・生活習慣）は前後の塊の流れの中で「？？？」として出題
+          const it = c.items[0];
+          const prevChunk = t.chunks[cIdx - 1];
+          const nextChunk = t.chunks[cIdx + 1];
+          const flowRows = [];
+          if (prevChunk) {
+            const lastPrev = prevChunk.items[prevChunk.items.length - 1];
+            flowRows.push(`<li>［${esc(prevChunk.step)}：${esc(prevChunk.title)}］${esc(lastPrev.text)}</li>`);
+          }
+          flowRows.push(`<li class="flow-gap">［${esc(c.step)}］？？？</li>`);
+          if (nextChunk) {
+            const firstNext = nextChunk.items[0];
+            flowRows.push(`<li>［${esc(nextChunk.step)}：${esc(nextChunk.title)}］${esc(firstNext.text)}</li>`);
+          }
+          const wrongs = uniqueTexts(shuffle(all.filter(x => x.id !== it.id)), it.text).slice(0, 3);
           pool.push({
-            prompt: `${t.num}「${t.title}」の塊【${c.title}】で抜けている項目は？`,
-            tag: `${t.num}・${c.title}`,
-            sub: `<ol class="flow-items compact">${listHtml}</ol>`,
+            prompt: `${t.num}「${t.title}」の流れで【${c.step}】に入る項目は？`,
+            tag: `${t.num}・${c.step}の流れ`,
+            sub: `<ol class="flow-items compact">${flowRows.join("")}</ol>`,
             choices: shuffle([it.text, ...wrongs]),
             answer: it.text,
             hint: it.hint || "",
             itemId: it.id
           });
-        });
+        }
       });
     });
 
@@ -612,7 +684,7 @@
     const total = state.log.length;
     const timeMs = state.log.reduce((s, l) => s + l.ms, 0);
     const taskId = state.task ? state.task.id : "all";
-    const { better, prev } = recordBest("missing", taskId, state.opt, { correct, total, timeMs });
+    const { better, isFirstRecord, prev } = recordBest("missing", taskId, state.opt, { correct, total, timeMs });
     const rows = state.log.map(l => `
       <div class="result-row ${l.ok ? "ok" : "ng"}">
         <span class="r-mark">${l.ok ? "○" : (l.timedOut ? "× 時間切れ" : "×")}</span>
@@ -628,19 +700,26 @@
       title: `② 抜けさがし：${state.task ? `${state.task.num} ${state.task.title}` : "全8課題ランダム"}`,
       scoreLine: `${correct} / ${total} 問正解　${fmtMs(timeMs)}`,
       subLine: `1問あたり ${fmtMs(timeMs / Math.max(1, total))}`,
-      better, prevText: bestText(prev),
+      better, isFirstRecord, prevText: bestText(prev),
       rows, weakIds
     });
   }
 
-  function renderResult({ title, scoreLine, subLine, better, prevText, rows, weakIds }) {
+  function renderResult({ title, scoreLine, subLine, better, isFirstRecord, prevText, rows, weakIds }) {
     const uniqWeak = Array.from(new Set(weakIds));
+    let badgeHtml = `<div class="best-prev">これまでの${esc(prevText)}</div>`;
+    if (better) {
+      badgeHtml = `<div class="best-badge">★ 自己ベスト更新！</div>`;
+    } else if (isFirstRecord) {
+      badgeHtml = `<div class="best-badge">★ 初回記録を保存しました！</div>`;
+    }
+
     area.innerHTML = `
       <div class="quiz-result-card">
         <div class="quiz-num">${esc(title)}</div>
         <div class="quiz-score-big">${esc(scoreLine)}</div>
         <div class="quiz-explain">${esc(subLine)}</div>
-        ${better ? `<div class="best-badge">★ 自己ベスト更新！</div>` : `<div class="best-prev">これまでの${esc(prevText)}</div>`}
+        ${badgeHtml}
         <div class="quiz-result-actions">
           ${uniqWeak.length ? `<button class="mini-btn danger-outline" id="qr-weak" type="button">抜けた項目を弱点へ（${uniqWeak.length}件）</button>` : ""}
           <button class="mini-btn" id="qr-cfg" type="button">設定を変える</button>
@@ -660,7 +739,7 @@
       });
     }
     document.getElementById("qr-cfg").addEventListener("click", () => renderModeConfig(lastMode));
-    document.getElementById("qr-modes").addEventListener("click", renderSetup);
+    document.getElementById("qr-modes").addEventListener("click", () => renderSetup(false));
     document.getElementById("qr-retry").addEventListener("click", () => startMode(lastMode));
   }
 
@@ -671,28 +750,53 @@
     opt.textContent = `${t.num} ${t.title}`;
     taskSelect.appendChild(opt);
   });
-  taskSelect.addEventListener("change", renderSetup);
-  listBtn.addEventListener("click", renderFlowList);
-  ["brand-home", "nav-weak-btn", "btn-test-back"].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.addEventListener("click", stop);
+
+  taskSelect.addEventListener("change", () => {
+    // 課題プルダウンを手動変更したら「選んだ1課題だけ」に揃えて迷いを防ぐ
+    modeOpts.flash.scope = "task";
+    modeOpts.missing.scope = "task";
+    if (typeof window.__osceSyncTestTask === "function") {
+      window.__osceSyncTestTask(taskSelect.value, "quiz");
+    }
+    renderSetup(true);
   });
+
+  listBtn.addEventListener("click", () => {
+    if (isFlowListOpen) {
+      isFlowListOpen = false;
+      area.innerHTML = "";
+    } else {
+      renderFlowList(true);
+    }
+  });
+
+  if (typeof window.registerLeaveViewCleanup === "function") {
+    window.registerLeaveViewCleanup(stop);
+  }
 
   window.OSCEQuiz = {
     stop,
-    reset: renderSetup,
-    setTask(id) {
-      if (id && findTask(id)) taskSelect.value = id;
-      renderSetup();
+    reset: () => renderSetup(false),
+    setTask(id, focusSingleTask) {
+      if (id && findTask(id)) {
+        taskSelect.value = id;
+        if (focusSingleTask) {
+          modeOpts.flash.scope = "task";
+          modeOpts.missing.scope = "task";
+        }
+      }
+      if (!state) renderSetup(isFlowListOpen);
     }
   };
 
-  renderSetup();
+  renderSetup(false);
 
   const params = new URLSearchParams(location.search);
   if (params.get("task") && findTask(params.get("task"))) {
     taskSelect.value = params.get("task");
-    renderSetup();
+    modeOpts.flash.scope = "task";
+    modeOpts.missing.scope = "task";
+    renderSetup(false);
   }
   if (params.get("cfg")) renderModeConfig(params.get("cfg"));
   else if (params.get("qmode")) startMode(params.get("qmode"));

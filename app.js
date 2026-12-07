@@ -5,11 +5,20 @@ const TIMER_TOTAL_SECONDS = 300; // 5分
 let currentTask = null;
 let currentMode = "solo"; // "solo" | "pair"
 let weakSet = loadWeakSet();
-let checkedSet = new Set();
+let revealedSet = new Set(); // 1人暗記でめくり済みの項目ID
+let checkedSet = new Set();  // 2人チェックでできた項目ID
+let weakHideMode = false;    // よく抜けるリストの答え隠し状態
 
-// タイマー状態
+// タイマー状態（実時刻基準で画面消灯・別タブでもズレない）
 let remainingSeconds = TIMER_TOTAL_SECONDS;
 let timerInterval = null;
+let timerEndAt = null;
+
+// 画面離脱時のクリーンアップ登録（test.js / quiz.js からも登録可能）
+const leaveViewCleanups = [() => stopTimer()];
+window.registerLeaveViewCleanup = function (fn) {
+  if (typeof fn === "function") leaveViewCleanups.push(fn);
+};
 
 // DOM参照
 const viewHome = document.getElementById("view-home");
@@ -31,6 +40,10 @@ const tabPair = document.getElementById("tab-pair");
 const soloActions = document.getElementById("solo-actions");
 const pairActions = document.getElementById("pair-actions");
 
+const btnBottomBack = document.getElementById("btn-bottom-back");
+const btnBottomHideAll = document.getElementById("btn-bottom-hide-all");
+const btnBottomSendUnchecked = document.getElementById("btn-bottom-send-unchecked");
+
 const timerBar = document.getElementById("timer-bar");
 const timerDisplay = document.getElementById("timer-display");
 const timerPhase = document.getElementById("timer-phase");
@@ -42,6 +55,7 @@ const attitudeToggleLabel = document.getElementById("attitude-toggle-label");
 const attitudeBody = document.getElementById("attitude-body");
 
 const weakListEl = document.getElementById("weak-list");
+const btnWeakToggleHide = document.getElementById("btn-weak-toggle-hide");
 const btnWeakClearAll = document.getElementById("btn-weak-clear-all");
 const toastEl = document.getElementById("toast");
 
@@ -50,7 +64,7 @@ function showToast(msg) {
   toastEl.textContent = msg;
   toastEl.classList.remove("hidden");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.add("hidden"), 2200);
+  toastTimer = setTimeout(() => toastEl.classList.add("hidden"), 2400);
 }
 
 // ==================== 端末保存（弱点リスト） ====================
@@ -69,7 +83,7 @@ function saveWeakSet() {
   try {
     localStorage.setItem(STORAGE_WEAK_KEY, JSON.stringify(Array.from(weakSet)));
   } catch {
-    // プライベートモード等で保存不可でも動作継続
+    // プライベートモード等で保存不可でもメモリ上で動作継続
   }
   updateHeaderWeakCount();
 }
@@ -90,27 +104,36 @@ function countTaskWeak(task) {
 
 // ==================== 画面切替 ====================
 function showView(target) {
+  const currentActive = document.querySelector(".view.active");
+  if (currentActive && currentActive !== target) {
+    leaveViewCleanups.forEach(fn => {
+      try { fn(); } catch {}
+    });
+  }
   document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
   target.classList.add("active");
-  window.scrollTo({ top: 0, behavior: "instant" });
+  window.scrollTo(0, 0);
 }
 
-document.getElementById("brand-home").addEventListener("click", () => {
-  stopTimer();
+function goHome() {
   renderHome();
   showView(viewHome);
+}
+
+const brandHome = document.getElementById("brand-home");
+brandHome.addEventListener("click", goHome);
+brandHome.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    goHome();
+  }
 });
-document.getElementById("btn-back-home").addEventListener("click", () => {
-  stopTimer();
-  renderHome();
-  showView(viewHome);
-});
-document.getElementById("btn-weak-back").addEventListener("click", () => {
-  renderHome();
-  showView(viewHome);
-});
+
+document.getElementById("btn-back-home").addEventListener("click", goHome);
+if (btnBottomBack) btnBottomBack.addEventListener("click", goHome);
+document.getElementById("btn-weak-back").addEventListener("click", goHome);
+
 document.getElementById("nav-weak-btn").addEventListener("click", () => {
-  stopTimer();
   renderWeakList();
   showView(viewWeak);
 });
@@ -223,12 +246,34 @@ function renderHome() {
 }
 
 // ==================== 練習画面の描画 ====================
+function closeRowHint(row) {
+  const hintBox = row.querySelector(".item-hint");
+  const hintBtn = row.querySelector(".hint-btn");
+  if (hintBox) hintBox.classList.add("hidden");
+  if (hintBtn) hintBtn.classList.remove("active");
+}
+
+function syncChunkRevealButtons() {
+  chunkStack.querySelectorAll(".chunk-card").forEach(card => {
+    const btn = card.querySelector(".chunk-reveal-btn");
+    if (!btn) return;
+    const rows = Array.from(card.querySelectorAll(".item-row"));
+    const hasHidden = rows.some(r => r.classList.contains("is-hidden"));
+    btn.textContent = hasHidden ? "この塊をめくる" : "この塊をかくす";
+  });
+}
+
 function openTask(taskId) {
   const task = OSCE_TASKS.find(t => t.id === taskId);
   if (!task) return;
   currentTask = task;
+  revealedSet = new Set();
   checkedSet = new Set();
   resetTimer();
+
+  if (typeof window.__osceSyncTestTask === "function") {
+    window.__osceSyncTestTask(task.id);
+  }
 
   practiceTitle.textContent = `${task.num} ${task.title}`;
   practiceTypeBadge.textContent = task.groupLabel;
@@ -269,8 +314,9 @@ function renderChunks() {
       const row = document.createElement("div");
       row.className = "item-row";
       if (item.isDiff) row.classList.add("is-diff");
-      if (currentMode === "solo") row.classList.add("is-hidden");
+      if (currentMode === "solo" && !revealedSet.has(item.id)) row.classList.add("is-hidden");
       row.dataset.itemId = item.id;
+      row.dataset.isDiff = item.isDiff ? "1" : "0";
 
       const isWeak = weakSet.has(item.id);
       const diffCoverNote = item.isDiff ? ` ${item.diffTag}` : "";
@@ -296,7 +342,14 @@ function renderChunks() {
       const checkBtn = row.querySelector(".pair-check");
       mainArea.addEventListener("click", () => {
         if (currentMode === "solo") {
-          row.classList.toggle("is-hidden");
+          const nowHidden = row.classList.toggle("is-hidden");
+          if (nowHidden) {
+            revealedSet.delete(item.id);
+            closeRowHint(row);
+          } else {
+            revealedSet.add(item.id);
+          }
+          syncChunkRevealButtons();
           updateProgress();
         } else {
           const nowChecked = row.classList.toggle("is-checked");
@@ -312,7 +365,11 @@ function renderChunks() {
       const hintBox = row.querySelector(".item-hint");
       hintBtn.addEventListener("click", (e) => {
         e.stopPropagation();
-        row.classList.remove("is-hidden");
+        if (row.classList.contains("is-hidden")) {
+          row.classList.remove("is-hidden");
+          revealedSet.add(item.id);
+          syncChunkRevealButtons();
+        }
         const isOpen = !hintBox.classList.toggle("hidden");
         hintBtn.classList.toggle("active", isOpen);
         updateProgress();
@@ -344,8 +401,18 @@ function renderChunks() {
     revealBtn.addEventListener("click", () => {
       const rows = Array.from(itemsWrap.querySelectorAll(".item-row"));
       const hasHidden = rows.some(r => r.classList.contains("is-hidden"));
-      rows.forEach(r => r.classList.toggle("is-hidden", !hasHidden));
-      revealBtn.textContent = hasHidden ? "この塊をかくす" : "この塊をめくる";
+      rows.forEach(r => {
+        const id = r.dataset.itemId;
+        if (hasHidden) {
+          r.classList.remove("is-hidden");
+          revealedSet.add(id);
+        } else {
+          r.classList.add("is-hidden");
+          revealedSet.delete(id);
+          closeRowHint(r);
+        }
+      });
+      syncChunkRevealButtons();
       updateProgress();
     });
 
@@ -354,6 +421,7 @@ function renderChunks() {
     chunkStack.appendChild(card);
   });
 
+  syncChunkRevealButtons();
   updateProgress();
 }
 
@@ -398,18 +466,30 @@ function setMode(mode) {
 
   soloActions.classList.toggle("hidden", !isSolo);
   pairActions.classList.toggle("hidden", isSolo);
+  if (btnBottomHideAll) btnBottomHideAll.classList.toggle("hidden", !isSolo);
+  if (btnBottomSendUnchecked) btnBottomSendUnchecked.classList.toggle("hidden", isSolo);
 
   chunkStack.querySelectorAll(".pair-check").forEach(el => el.classList.toggle("hidden", isSolo));
   chunkStack.querySelectorAll(".chunk-reveal-btn").forEach(el => el.classList.toggle("hidden", !isSolo));
 
   chunkStack.querySelectorAll(".item-row").forEach(row => {
-    if (!isSolo) {
-      row.classList.remove("is-hidden");
-    } else {
+    const id = row.dataset.itemId;
+    const checkBtn = row.querySelector(".pair-check");
+    if (isSolo) {
       row.classList.remove("is-checked");
-      row.querySelector(".pair-check").textContent = "□";
+      if (checkBtn) checkBtn.textContent = "□";
+      const shouldHide = !revealedSet.has(id);
+      row.classList.toggle("is-hidden", shouldHide);
+      if (shouldHide) closeRowHint(row);
+    } else {
+      row.classList.remove("is-hidden");
+      const isChecked = checkedSet.has(id);
+      row.classList.toggle("is-checked", isChecked);
+      if (checkBtn) checkBtn.textContent = isChecked ? "✓" : "□";
     }
   });
+
+  if (isSolo) syncChunkRevealButtons();
   updateProgress();
 }
 
@@ -428,15 +508,53 @@ function updateProgress() {
   }
 }
 
-document.getElementById("btn-hide-all").addEventListener("click", () => {
-  chunkStack.querySelectorAll(".item-row").forEach(r => r.classList.add("is-hidden"));
-  chunkStack.querySelectorAll(".chunk-reveal-btn").forEach(b => b.textContent = "この塊をめくる");
+function hideAllRows() {
+  revealedSet.clear();
+  chunkStack.querySelectorAll(".item-row").forEach(r => {
+    r.classList.add("is-hidden");
+    closeRowHint(r);
+  });
+  syncChunkRevealButtons();
   updateProgress();
-});
+}
+
+document.getElementById("btn-hide-all").addEventListener("click", hideAllRows);
+if (btnBottomHideAll) {
+  btnBottomHideAll.addEventListener("click", () => {
+    hideAllRows();
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  });
+}
+
+const btnHideDiff = document.getElementById("btn-hide-diff");
+if (btnHideDiff) {
+  btnHideDiff.addEventListener("click", () => {
+    revealedSet.clear();
+    let diffCount = 0;
+    chunkStack.querySelectorAll(".item-row").forEach(r => {
+      const id = r.dataset.itemId;
+      const isDiff = r.dataset.isDiff === "1";
+      if (isDiff) {
+        r.classList.add("is-hidden");
+        closeRowHint(r);
+        diffCount++;
+      } else {
+        r.classList.remove("is-hidden");
+        revealedSet.add(id);
+      }
+    });
+    syncChunkRevealButtons();
+    updateProgress();
+    showToast(`★違い ${diffCount}項目だけかくしました`);
+  });
+}
 
 document.getElementById("btn-show-all").addEventListener("click", () => {
-  chunkStack.querySelectorAll(".item-row").forEach(r => r.classList.remove("is-hidden"));
-  chunkStack.querySelectorAll(".chunk-reveal-btn").forEach(b => b.textContent = "この塊をかくす");
+  chunkStack.querySelectorAll(".item-row").forEach(r => {
+    r.classList.remove("is-hidden");
+    revealedSet.add(r.dataset.itemId);
+  });
+  syncChunkRevealButtons();
   updateProgress();
 });
 
@@ -450,11 +568,13 @@ document.getElementById("btn-clear-checks").addEventListener("click", () => {
 });
 
 // 2人チェックで未チェック項目を一括で弱点登録
-document.getElementById("btn-send-unchecked").addEventListener("click", () => {
+function sendUncheckedToWeak() {
   const rows = Array.from(chunkStack.querySelectorAll(".item-row"));
   let added = 0;
+  let uncheckedTotal = 0;
   rows.forEach(r => {
     if (!r.classList.contains("is-checked")) {
+      uncheckedTotal++;
       const id = r.dataset.itemId;
       if (!weakSet.has(id)) {
         weakSet.add(id);
@@ -466,10 +586,19 @@ document.getElementById("btn-send-unchecked").addEventListener("click", () => {
     }
   });
   saveWeakSet();
-  showToast(added > 0 ? `未チェック ${added}件を弱点に追加しました` : "未チェックはすでに登録済みです");
-});
+  if (uncheckedTotal === 0) {
+    showToast("全項目チェック済みです！");
+  } else {
+    showToast(added > 0 ? `未チェック ${added}件を弱点に追加しました` : "未チェック項目はすでに弱点登録済みです");
+  }
+}
 
-// ==================== 5分タイマー ====================
+document.getElementById("btn-send-unchecked").addEventListener("click", sendUncheckedToWeak);
+if (btnBottomSendUnchecked) {
+  btnBottomSendUnchecked.addEventListener("click", sendUncheckedToWeak);
+}
+
+// ==================== 5分タイマー（実時刻基準＋上部固定） ====================
 function formatTime(sec) {
   const m = String(Math.floor(sec / 60)).padStart(2, "0");
   const s = String(sec % 60).padStart(2, "0");
@@ -479,6 +608,7 @@ function formatTime(sec) {
 function updateTimerUI() {
   timerDisplay.textContent = formatTime(remainingSeconds);
   timerBar.classList.remove("is-warning", "is-done");
+  timerBar.classList.toggle("is-running", Boolean(timerInterval));
 
   if (remainingSeconds === 0) {
     timerBar.classList.add("is-done");
@@ -488,51 +618,81 @@ function updateTimerUI() {
     timerPhase.textContent = "いま：締め（残り1分・質問と伝達）";
   } else if (remainingSeconds <= 240) {
     timerPhase.textContent = "いま：本題（3分目安・塊ごとに進める）";
-  } else if (remainingSeconds < TIMER_TOTAL_SECONDS) {
+  } else if (remainingSeconds < TIMER_TOTAL_SECONDS || timerInterval) {
     timerPhase.textContent = "いま：導入（1分目安・あいさつと同意）";
   } else {
     timerPhase.textContent = "目安：導入 1分 ／ 本題 3分 ／ 締め 1分";
   }
 }
 
+function tickPracticeTimer() {
+  if (!timerEndAt) return;
+  remainingSeconds = Math.max(0, Math.ceil((timerEndAt - Date.now()) / 1000));
+  updateTimerUI();
+  if (remainingSeconds === 0) {
+    stopTimer();
+    updateTimerUI();
+    showToast("5分終了しました！");
+  }
+}
+
 function startTimer() {
   if (timerInterval) return;
   if (remainingSeconds === 0) remainingSeconds = TIMER_TOTAL_SECONDS;
+  timerEndAt = Date.now() + remainingSeconds * 1000;
   timerStartBtn.textContent = "一時停止";
-  timerInterval = setInterval(() => {
-    remainingSeconds = Math.max(0, remainingSeconds - 1);
-    updateTimerUI();
-    if (remainingSeconds === 0) {
-      stopTimer();
-      showToast("5分終了しました！");
-    }
-  }, 1000);
+  timerInterval = setInterval(tickPracticeTimer, 250);
   updateTimerUI();
 }
 
 function stopTimer() {
   if (timerInterval) {
+    if (timerEndAt) {
+      remainingSeconds = Math.max(0, Math.ceil((timerEndAt - Date.now()) / 1000));
+    }
     clearInterval(timerInterval);
     timerInterval = null;
   }
+  timerEndAt = null;
+  timerBar.classList.remove("is-running");
   timerStartBtn.textContent = remainingSeconds > 0 && remainingSeconds < TIMER_TOTAL_SECONDS ? "再開" : "開始";
 }
 
 function resetTimer() {
-  stopTimer();
+  if (timerInterval) {
+    clearInterval(timerInterval);
+    timerInterval = null;
+  }
+  timerEndAt = null;
   remainingSeconds = TIMER_TOTAL_SECONDS;
+  timerBar.classList.remove("is-running");
   timerStartBtn.textContent = "開始";
   updateTimerUI();
 }
 
 timerStartBtn.addEventListener("click", () => {
-  if (timerInterval) stopTimer();
-  else startTimer();
+  if (timerInterval) {
+    stopTimer();
+    updateTimerUI();
+  } else {
+    startTimer();
+  }
 });
 
 timerResetBtn.addEventListener("click", resetTimer);
 
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && timerInterval) {
+    tickPracticeTimer();
+  }
+});
+
 // ==================== よく抜ける項目画面 ====================
+function updateWeakHideBtnLabel() {
+  if (!btnWeakToggleHide) return;
+  btnWeakToggleHide.textContent = weakHideMode ? "すべてひらく" : "答えをかくす";
+}
+
 function renderWeakList() {
   weakListEl.innerHTML = "";
   updateHeaderWeakCount();
@@ -548,13 +708,18 @@ function renderWeakList() {
     });
   });
 
-  btnWeakClearAll.classList.toggle("hidden", entries.length === 0);
+  const isEmpty = entries.length === 0;
+  btnWeakClearAll.classList.toggle("hidden", isEmpty);
+  if (btnWeakToggleHide) {
+    btnWeakToggleHide.classList.toggle("hidden", isEmpty);
+    updateWeakHideBtnLabel();
+  }
 
-  if (entries.length === 0) {
+  if (isEmpty) {
     weakListEl.innerHTML = `
       <div class="empty-state">
         <strong>よく抜ける項目はまだありません</strong>
-        練習中に「！弱点」を押すか、2人チェックで「未チェックを弱点へ」を押すとここにたまります。
+        練習中に「！弱点」を押すか、テストや2人チェックで「弱点へ」を押すとここに集まります。
       </div>
     `;
     return;
@@ -562,10 +727,11 @@ function renderWeakList() {
 
   entries.forEach(({ task, chunk, item }) => {
     const card = document.createElement("div");
-    card.className = "weak-item-card";
+    card.className = `weak-item-card ${weakHideMode ? "is-hidden" : ""}`;
     const diffInline = item.isDiff ? `<span class="diff-inline-tag">${item.diffTag}</span>` : "";
     card.innerHTML = `
-      <div class="weak-item-meta">${task.num} ${task.title} ／ ${chunk.title}</div>
+      <div class="weak-item-meta">${task.num} ${task.title} ／ ${chunk.step}：${chunk.title}</div>
+      <div class="weak-cover">タップして答えを見る</div>
       <div class="weak-item-text">${diffInline}${item.text}</div>
       <div class="weak-item-hint">言い方例：${item.hint}</div>
       <div class="weak-card-actions">
@@ -574,6 +740,9 @@ function renderWeakList() {
       </div>
     `;
 
+    card.querySelector(".weak-cover").addEventListener("click", () => {
+      card.classList.remove("is-hidden");
+    });
     card.querySelector(".btn-jump-task").addEventListener("click", () => openTask(task.id));
     card.querySelector(".btn-remove-weak").addEventListener("click", () => {
       weakSet.delete(item.id);
@@ -583,6 +752,13 @@ function renderWeakList() {
     });
 
     weakListEl.appendChild(card);
+  });
+}
+
+if (btnWeakToggleHide) {
+  btnWeakToggleHide.addEventListener("click", () => {
+    weakHideMode = !weakHideMode;
+    renderWeakList();
   });
 }
 
@@ -604,7 +780,7 @@ const qTask = params.get("task");
 const qMode = params.get("mode");
 const qView = params.get("view");
 if (qMode === "pair") currentMode = "pair";
-if (qTask) {
+if (qTask && qView !== "test") {
   openTask(qTask);
 } else if (qView === "weak") {
   renderWeakList();
