@@ -25,7 +25,7 @@
         </button>
         <button class="pill-btn" id="nav-weak-btn" type="button">
           <span class="badge-icon" aria-hidden="true">!</span>
-          <span>よく抜ける</span>
+          <span class="pill-label">よく抜ける</span>
           <span class="pill-count" id="header-weak-count">0</span>
         </button>
       </div>
@@ -171,17 +171,17 @@
         <button class="back-btn" id="btn-test-back" type="button">← 一覧へ</button>
         <div class="practice-title-wrap">
           <span class="task-type-badge badge-test">1人テスト</span>
-          <h2>声出し判定・4択・見返し録画</h2>
+          <h2>スピード小テスト・声出し判定・見返し録画</h2>
         </div>
       </div>
 
       <!-- 3つのテスト切替タブ -->
       <div class="test-mode-tabs" role="tablist" aria-label="テスト種類">
-        <button class="test-mode-tab active" data-test-tab="voice" role="tab" aria-selected="true" type="button">
-          ① 声出し自動判定
+        <button class="test-mode-tab active" data-test-tab="quiz" role="tab" aria-selected="true" type="button">
+          ① スピード小テスト
         </button>
-        <button class="test-mode-tab" data-test-tab="quiz" role="tab" aria-selected="false" type="button">
-          ② 4択クイズ
+        <button class="test-mode-tab" data-test-tab="voice" role="tab" aria-selected="false" type="button">
+          ② 声出し自動判定
         </button>
         <button class="test-mode-tab" data-test-tab="record" role="tab" aria-selected="false" type="button">
           ③ 動画・音声見返し
@@ -189,7 +189,7 @@
       </div>
 
       <!-- パネル①：声出し自動判定テスト -->
-      <div id="test-panel-voice" class="test-panel">
+      <div id="test-panel-voice" class="test-panel hidden">
         <div class="test-control-card">
           <div class="test-select-row">
             <label for="voice-task-select">テストする課題：</label>
@@ -218,22 +218,28 @@
         <div class="voice-items" id="voice-items"></div>
       </div>
 
-      <!-- パネル②：4択スピードクイズ -->
-      <div id="test-panel-quiz" class="test-panel hidden">
-        <div class="test-control-card">
-          <div class="test-select-row">
-            <label for="quiz-scope-select">出題範囲：</label>
-            <select id="quiz-scope-select" class="app-select"></select>
-            <button class="timer-btn primary" id="quiz-start-btn" type="button">10問スタート</button>
+      <!-- パネル：スピード小テスト -->
+      <div id="test-panel-quiz" class="test-panel">
+        <div id="quiz-setup">
+          <div class="test-control-card">
+            <div class="test-select-row">
+              <label for="quiz-task-select">課題：</label>
+              <select id="quiz-task-select" class="app-select"></select>
+            </div>
+            <div class="test-select-row">
+              <label for="quiz-speed-select">スピード：</label>
+              <select id="quiz-speed-select" class="app-select">
+                <option value="normal">ふつう（1問およそ6秒）</option>
+                <option value="real">本番（1問およそ3秒）</option>
+                <option value="slow">ゆっくり（制限なし）</option>
+              </select>
+              <button class="mini-btn" id="quiz-list-btn" type="button">流れ一覧を見る</button>
+            </div>
+            <p class="voice-status">モードを選ぶとすぐ始まります。答えると自動で次の問題へ進みます。</p>
           </div>
-          <p class="voice-status">電車やスキマ時間用。塊あて・個数あて・違いあてをランダム出題します。</p>
+          <div class="quiz-mode-grid" id="quiz-mode-grid"></div>
         </div>
-        <div id="quiz-area" class="quiz-area">
-          <div class="empty-state">
-            <strong>「10問スタート」を押して開始</strong>
-            声を出せない場所でも、スマホでポチポチ確認できます。
-          </div>
-        </div>
+        <div id="quiz-area" class="quiz-area"></div>
       </div>
 
       <!-- パネル③：自撮り動画・音声チェック -->
@@ -279,5 +285,6 @@
   <script src="data.js"></script>
   <script src="app.js"></script>
   <script src="test.js"></script>
+  <script src="quiz.js"></script>
 </body>
 </html>

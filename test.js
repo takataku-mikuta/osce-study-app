@@ -125,10 +125,6 @@
   const voiceItemsEl = document.getElementById("voice-items");
   const voiceSendWeakBtn = document.getElementById("voice-send-weak-btn");
 
-  // 4択クイズDOM
-  const quizScopeSelect = document.getElementById("quiz-scope-select");
-  const quizStartBtn = document.getElementById("quiz-start-btn");
-  const quizArea = document.getElementById("quiz-area");
 
   // 録画・録音DOM
   const recKindSelect = document.getElementById("rec-kind-select");
@@ -144,17 +140,11 @@
   // ==================== 共通初期化 ====================
   function populateTaskSelects() {
     voiceTaskSelect.innerHTML = "";
-    quizScopeSelect.innerHTML = `<option value="all">全8課題からランダム出題（10問）</option>`;
     OSCE_TASKS.forEach(t => {
       const opt1 = document.createElement("option");
       opt1.value = t.id;
       opt1.textContent = `${t.num} ${t.title}`;
       voiceTaskSelect.appendChild(opt1);
-
-      const opt2 = document.createElement("option");
-      opt2.value = t.id;
-      opt2.textContent = `${t.num} ${t.title} だけ`;
-      quizScopeSelect.appendChild(opt2);
     });
   }
 
@@ -162,9 +152,9 @@
     if (typeof stopTimer === "function") stopTimer();
     if (taskId) {
       voiceTaskSelect.value = taskId;
-      quizScopeSelect.value = taskId;
     }
     switchTestTab(subTab || "voice");
+    if (taskId && window.OSCEQuiz) window.OSCEQuiz.setTask(taskId);
     renderVoiceChecklist();
     showView(viewTest);
   }
@@ -172,6 +162,7 @@
   function switchTestTab(tabKey) {
     stopVoiceRecognition();
     stopMediaRecording(true);
+    if (window.OSCEQuiz) window.OSCEQuiz.reset();
     testTabBtns.forEach(btn => {
       const active = btn.dataset.testTab === tabKey;
       btn.classList.toggle("active", active);
@@ -186,7 +177,7 @@
     btn.addEventListener("click", () => switchTestTab(btn.dataset.testTab));
   });
 
-  navTestBtn.addEventListener("click", () => openTestView(null, "voice"));
+  navTestBtn.addEventListener("click", () => openTestView(null, "quiz"));
   btnTestBack.addEventListener("click", () => {
     stopVoiceRecognition();
     stopMediaRecording(true);
@@ -433,196 +424,6 @@
     showToast(added > 0 ? `言えなかった ${added}件を弱点に保存しました` : "抜けた項目はすでに登録済みか全問正解です");
   });
 
-  // ==================== ② 4択スピードクイズ ====================
-  let quizQuestions = [];
-  let quizIndex = 0;
-  let quizCorrect = 0;
-  let quizWrongList = [];
-
-  function shuffle(arr) {
-    const copy = arr.slice();
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy;
-  }
-
-  function buildQuizQuestions(scope) {
-    const targetTasks = scope === "all" ? OSCE_TASKS : OSCE_TASKS.filter(t => t.id === scope);
-    const pool = [];
-
-    targetTasks.forEach(task => {
-      // パターン1：この項目はどの塊？
-      const chunkTitles = task.chunks.map(c => c.title);
-      if (chunkTitles.length >= 4) {
-        task.chunks.forEach(chunk => {
-          chunk.items.forEach(item => {
-            const wrongs = shuffle(chunkTitles.filter(t => t !== chunk.title)).slice(0, 3);
-            pool.push({
-              tag: `${task.num} 塊あて`,
-              question: `「${item.text}」は、どの塊に入る項目？`,
-              choices: shuffle([chunk.title, ...wrongs]),
-              answer: chunk.title,
-              explain: `言い方例：${item.hint}`,
-              itemId: item.id
-            });
-          });
-        });
-      }
-
-      // パターン2：この塊は何項目ある？
-      task.chunks.forEach(chunk => {
-        const ans = `${chunk.items.length}つ`;
-        const candidates = [chunk.items.length - 1, chunk.items.length + 1, chunk.items.length + 2, chunk.items.length - 2]
-          .filter(n => n > 0 && n !== chunk.items.length)
-          .slice(0, 3)
-          .map(n => `${n}つ`);
-        if (candidates.length === 3) {
-          pool.push({
-            tag: `${task.num} 個数あて`,
-            question: `${task.num}（${task.title}）の塊「${chunk.title}」は、チェック項目がいくつある？`,
-            choices: shuffle([ans, ...candidates]),
-            answer: ans,
-            explain: `中身：${chunk.items.map(i => i.text).join(" ／ ")}`
-          });
-        }
-      });
-
-      // パターン3：この課題だけの「違い」項目はどれ？
-      const diffItems = [];
-      const normalItems = [];
-      task.chunks.forEach(c => c.items.forEach(i => (i.isDiff ? diffItems : normalItems).push(i)));
-      if (diffItems.length > 0 && normalItems.length >= 3) {
-        diffItems.forEach(di => {
-          const wrongs = shuffle(normalItems).slice(0, 3).map(i => i.text);
-          pool.push({
-            tag: `${task.num} 違いあて`,
-            question: `${task.num}（${task.title}）で、他課題との違い（★マーク）として押さえるべき項目はどれ？`,
-            choices: shuffle([di.text, ...wrongs]),
-            answer: di.text,
-            explain: `${di.diffTag || "★注目"}：${di.hint}`,
-            itemId: di.id
-          });
-        });
-      }
-    });
-
-    return shuffle(pool).slice(0, 10);
-  }
-
-  function renderQuizQuestion() {
-    if (quizIndex >= quizQuestions.length) {
-      renderQuizResult();
-      return;
-    }
-    const q = quizQuestions[quizIndex];
-    quizArea.innerHTML = `
-      <div class="quiz-card">
-        <div class="quiz-meta">
-          <span class="quiz-num">第 ${quizIndex + 1} / ${quizQuestions.length} 問</span>
-          <span class="quiz-tag">${q.tag}</span>
-        </div>
-        <div class="quiz-q">${q.question}</div>
-        <div class="quiz-choices" id="quiz-choices"></div>
-        <div class="quiz-feedback hidden" id="quiz-feedback"></div>
-      </div>
-    `;
-
-    const choicesEl = document.getElementById("quiz-choices");
-    const feedbackEl = document.getElementById("quiz-feedback");
-    let answered = false;
-
-    q.choices.forEach(choice => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "quiz-choice-btn";
-      btn.textContent = choice;
-      btn.addEventListener("click", () => {
-        if (answered) return;
-        answered = true;
-        const ok = choice === q.answer;
-        if (ok) {
-          quizCorrect++;
-          btn.classList.add("is-correct");
-        } else {
-          btn.classList.add("is-wrong");
-          quizWrongList.push(q);
-          choicesEl.querySelectorAll(".quiz-choice-btn").forEach(b => {
-            if (b.textContent === q.answer) b.classList.add("is-correct");
-          });
-        }
-
-        feedbackEl.classList.remove("hidden");
-        feedbackEl.innerHTML = `
-          <div class="quiz-judge ${ok ? "ok" : "ng"}">${ok ? "○ 正解！" : `× 不正解（正解：${q.answer}）`}</div>
-          <p class="quiz-explain">${q.explain}</p>
-          <button class="timer-btn primary" id="quiz-next-btn" type="button" style="margin-top:8px;">
-            ${quizIndex + 1 < quizQuestions.length ? "次の問題へ →" : "結果を見る"}
-          </button>
-        `;
-        document.getElementById("quiz-next-btn").addEventListener("click", () => {
-          quizIndex++;
-          renderQuizQuestion();
-        });
-      });
-      choicesEl.appendChild(btn);
-    });
-  }
-
-  function renderQuizResult() {
-    const pct = Math.round((quizCorrect / quizQuestions.length) * 100);
-    const wrongHtml = quizWrongList.length === 0
-      ? `<p class="quiz-perfect">全問正解！バッチリ定着しています！</p>`
-      : `<div class="quiz-wrong-list">
-          <h4>間違えた問題の復習</h4>
-          ${quizWrongList.map(w => `
-            <div class="quiz-wrong-item">
-              <div><strong>${w.question}</strong></div>
-              <div>正解：${w.answer}</div>
-              <div class="quiz-explain">${w.explain}</div>
-            </div>
-          `).join("")}
-        </div>`;
-
-    quizArea.innerHTML = `
-      <div class="quiz-result-card">
-        <div class="quiz-score-big">${quizCorrect} / ${quizQuestions.length} 問正解（${pct}%）</div>
-        ${wrongHtml}
-        <div class="quiz-result-actions">
-          ${quizWrongList.some(w => w.itemId) ? `<button class="mini-btn danger-outline" id="quiz-save-weak" type="button">間違えた項目を弱点へ</button>` : ""}
-          <button class="timer-btn primary" id="quiz-retry-btn" type="button">もう1回テストする</button>
-        </div>
-      </div>
-    `;
-
-    const saveBtn = document.getElementById("quiz-save-weak");
-    if (saveBtn) {
-      saveBtn.addEventListener("click", () => {
-        let added = 0;
-        quizWrongList.forEach(w => {
-          if (w.itemId && !weakSet.has(w.itemId)) {
-            weakSet.add(w.itemId);
-            added++;
-          }
-        });
-        saveWeakSet();
-        showToast(added > 0 ? `${added}件を弱点に保存しました` : "すでに弱点に登録済みです");
-      });
-    }
-    document.getElementById("quiz-retry-btn").addEventListener("click", startQuiz);
-  }
-
-  function startQuiz() {
-    quizQuestions = buildQuizQuestions(quizScopeSelect.value);
-    quizIndex = 0;
-    quizCorrect = 0;
-    quizWrongList = [];
-    renderQuizQuestion();
-  }
-
-  quizStartBtn.addEventListener("click", startQuiz);
-
   // ==================== ③ 自撮り動画・音声チェック ====================
   let mediaStream = null;
   let mediaRecorder = null;
@@ -727,9 +528,8 @@
   const qParams = new URLSearchParams(location.search);
   if (qParams.get("view") === "test") {
     openTestView(qParams.get("task"), qParams.get("sub") || "voice");
-    if (qParams.get("sub") === "quiz") startQuiz();
   }
 
   // テスト検証用に一部関数を公開
-  window.__OSCE_TEST__ = { getKeywordsForItem, buildQuizQuestions };
+  window.__OSCE_TEST__ = { getKeywordsForItem };
 })();
