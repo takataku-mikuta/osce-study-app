@@ -238,6 +238,14 @@
               </select>
               <button class="mini-btn" id="quiz-list-btn" type="button">流れ一覧を見る</button>
             </div>
+            <div class="test-select-row">
+              <label for="quiz-answer-select">答え方：</label>
+              <select id="quiz-answer-select" class="app-select">
+                <option value="auto">おまかせ（抜けさがしは頭で思い浮かべて自己判定）</option>
+                <option value="recall">全部 頭で思い浮かべて自己判定（本番向け）</option>
+                <option value="choice">全部 4択でサクッと</option>
+              </select>
+            </div>
             <p class="voice-status">モードを選ぶとすぐ始まります。答えると自動で次の問題へ進みます。</p>
           </div>
           <div class="quiz-mode-grid" id="quiz-mode-grid"></div>

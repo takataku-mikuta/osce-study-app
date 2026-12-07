@@ -3,9 +3,9 @@
   const BEST_KEY = "osce_best_v1";
   const MODES = [
     { key: "order", name: "A 順番タップ", desc: "バラバラの項目を、はじめから順にタップ。タイムを競う", scope: "task" },
-    { key: "next", name: "B 次なに？", desc: "今の項目の次を4択で。はじめからおわりまで連続", scope: "task" },
-    { key: "kata", name: "C 型えらび", desc: "課題名を見て、正しい塊の並びを選ぶ（全8課題）", scope: "all" },
-    { key: "missing", name: "D 抜けさがし", desc: "塊から1つ抜けた項目を当てる（聞き忘れ対策）", scope: "task" },
+    { key: "next", name: "B 次なに？", desc: "今の項目の次を答える。はじめからおわりまで連続", scope: "task" },
+    { key: "kata", name: "C 型えらび", desc: "課題名を見て、正しい塊の並びを答える（全8課題）", scope: "all" },
+    { key: "missing", name: "D 抜けさがし", desc: "塊から1つ抜けた項目を頭で思い浮かべて判定（4択も可）", scope: "task" },
     { key: "compare", name: "E 課題くらべ", desc: "似た課題とくらべて、この課題だけでやることを当てる", scope: "task" }
   ];
   const SPEED_SEC = { slow: 0, normal: 6, real: 3 };
@@ -18,6 +18,7 @@
 
   const taskSelect = document.getElementById("quiz-task-select");
   const speedSelect = document.getElementById("quiz-speed-select");
+  const answerSelect = document.getElementById("quiz-answer-select");
   const listBtn = document.getElementById("quiz-list-btn");
   const setupEl = document.getElementById("quiz-setup");
   const modeGrid = document.getElementById("quiz-mode-grid");
@@ -81,9 +82,15 @@
   function saveBest(obj) {
     try { localStorage.setItem(BEST_KEY, JSON.stringify(obj)); } catch { /* 保存できなくても続ける */ }
   }
+  function isRecallMode(mode) {
+    if (mode === "order") return false;
+    const v = answerSelect ? answerSelect.value : "auto";
+    return v === "recall" || (v === "auto" && mode === "missing");
+  }
   function bestKey(mode, taskId, speed) {
     const m = MODES.find(x => x.key === mode);
-    return `${mode}:${m.scope === "all" ? "all" : taskId}:${mode === "order" ? "-" : speed}`;
+    const kind = mode === "order" ? "-" : (isRecallMode(mode) ? "recall" : "choice");
+    return `${mode}:${m.scope === "all" ? "all" : taskId}:${mode === "order" ? "-" : speed}:${kind}`;
   }
   function isBetter(mode, a, b) {
     if (!b) return true;
@@ -385,7 +392,7 @@
     }
     const base = SPEED_SEC[speedSelect.value];
     const limitSec = base ? Math.round(base * (LIMIT_RATE[modeKey] || 1)) : 0;
-    state = { mode: modeKey, task, qs, idx: 0, limitSec, log: [] };
+    state = { mode: modeKey, task, qs, idx: 0, limitSec, recall: isRecallMode(modeKey), log: [] };
     renderQuestion();
   }
 
@@ -400,7 +407,7 @@
           <button class="mini-btn" id="q-quit" type="button">やめる</button>
         </div>
         <div class="quiz-stats">
-          <span>${esc(q.tag || "")}</span>
+          <span>${esc(q.tag || "")}${state.recall ? "・自己判定" : ""}</span>
           <span id="q-clock">${fmtMs(usedMs)}</span>
           <span>正解 ${state.log.filter(l => l.ok).length}</span>
         </div>
@@ -413,6 +420,65 @@
 
     const choicesEl = document.getElementById("q-choices");
     const qStart = performance.now();
+
+    if (state.recall) {
+      let revealed = false;
+      let elapsedMs = 0;
+
+      choicesEl.innerHTML = `
+        <p class="recall-prompt">頭で思い浮かべたら（または声に出したら）押してください</p>
+        <button class="timer-btn primary recall-reveal-btn" id="q-reveal-btn" type="button">答えを見る</button>
+      `;
+
+      function revealAnswer(timedOut) {
+        if (revealed) return;
+        revealed = true;
+        stop();
+        elapsedMs = Math.min(performance.now() - qStart, state.limitSec ? state.limitSec * 1000 : Infinity);
+        choicesEl.innerHTML = `
+          <div class="recall-answer-box">
+            <div class="recall-answer-label">${timedOut ? "時間切れ！ 正解はこちら" : "正解"}</div>
+            <div class="recall-answer-text">${esc(q.answer)}</div>
+          </div>
+          <div class="recall-judge-row">
+            <button class="recall-judge-btn ok" id="q-self-ok" type="button">○ 言えた（次へ）</button>
+            <button class="recall-judge-btn ng" id="q-self-ng" type="button">× 言えなかった（次へ）</button>
+          </div>
+        `;
+        document.getElementById("q-self-ok").addEventListener("click", () => {
+          state.log.push({ q, choice: "○ 言えた", ok: true, timedOut, ms: elapsedMs });
+          state.idx++;
+          if (state.idx >= state.qs.length) finishQuestions();
+          else renderQuestion();
+        });
+        document.getElementById("q-self-ng").addEventListener("click", () => {
+          state.log.push({ q, choice: "× 言えなかった", ok: false, timedOut, ms: elapsedMs });
+          state.idx++;
+          if (state.idx >= state.qs.length) finishQuestions();
+          else renderQuestion();
+        });
+      }
+
+      document.getElementById("q-reveal-btn").addEventListener("click", () => revealAnswer(false));
+
+      tickId = setInterval(() => {
+        const el = performance.now() - qStart;
+        const clock = document.getElementById("q-clock");
+        if (clock) clock.textContent = fmtMs(usedMs + el);
+        if (state.limitSec) {
+          const limitMs = state.limitSec * 1000;
+          const rest = Math.max(0, 1 - el / limitMs);
+          const bar = document.getElementById("q-timebar");
+          if (bar) {
+            bar.style.width = `${rest * 100}%`;
+            bar.classList.toggle("warn", rest < 0.34);
+          }
+          if (el >= limitMs) revealAnswer(true);
+        }
+      }, 50);
+      return;
+    }
+
     let answered = false;
     const buttons = [];
 
@@ -533,6 +599,7 @@
   });
   taskSelect.addEventListener("change", renderSetup);
   speedSelect.addEventListener("change", renderSetup);
+  if (answerSelect) answerSelect.addEventListener("change", renderSetup);
   listBtn.addEventListener("click", renderFlowList);
   ["brand-home", "nav-weak-btn", "btn-test-back"].forEach(id => {
     const el = document.getElementById(id);

@@ -1610,6 +1610,68 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* 頭で思い浮かべて自己判定モード */
+.recall-prompt {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.recall-reveal-btn {
+  width: 100%;
+  min-height: 52px;
+  font-size: 16px;
+}
+
+.recall-answer-box {
+  background: var(--navy-soft);
+  border: 2px solid var(--navy);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+
+.recall-answer-label {
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--navy);
+  margin-bottom: 4px;
+}
+
+.recall-answer-text {
+  font-size: 16px;
+  font-weight: 900;
+  color: var(--text);
+}
+
+.recall-judge-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.recall-judge-btn {
+  min-height: 52px;
+  border-radius: 10px;
+  font-size: 15px;
+  font-weight: 900;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.recall-judge-btn.ok {
+  background: var(--teal);
+  border: 2px solid var(--teal);
+  color: #ffffff;
+}
+
+.recall-judge-btn.ng {
+  background: var(--red-bg);
+  border: 2px solid var(--red);
+  color: var(--red);
+}
+
 /* ヘッダーの折り返し防止（スマホ幅） */
 .pill-btn,
 .brand-title {
