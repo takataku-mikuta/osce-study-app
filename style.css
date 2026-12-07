@@ -1759,6 +1759,95 @@ body {
   font-size: 16px;
 }
 
+/* 1分フラッシュ専用 */
+.flash-prompt-box {
+  background: var(--navy-soft);
+  border: 2px solid var(--navy);
+  border-radius: 12px;
+  padding: 16px 14px;
+  margin-bottom: 14px;
+  text-align: center;
+}
+
+.flash-task-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--navy);
+  margin-bottom: 4px;
+}
+
+.flash-title {
+  font-size: 20px;
+  font-weight: 900;
+  color: var(--text);
+}
+
+.flash-guide {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--navy);
+  margin-bottom: 10px;
+}
+
+.flash-check-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.flash-item-btn {
+  width: 100%;
+  text-align: left;
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--teal);
+  background: #eef8f5;
+  cursor: pointer;
+  font-family: inherit;
+  color: var(--text);
+}
+
+.flash-item-btn.is-miss {
+  border-color: var(--red);
+  border-width: 2px;
+  background: var(--red-bg);
+}
+
+.f-status {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--teal);
+  color: #ffffff;
+  min-width: 66px;
+  text-align: center;
+}
+
+.flash-item-btn.is-miss .f-status {
+  background: var(--red);
+}
+
+.f-text-wrap {
+  flex: 1;
+  min-width: 0;
+}
+
+.f-text {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.f-hint {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
 .recall-judge-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

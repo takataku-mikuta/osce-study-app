@@ -1,29 +1,27 @@
-// スピード小テスト（モード選択 → モード別設定 → テスト開始）
+// スピード小テスト（① 1分フラッシュ / ② 抜けさがし の2モード）
 (function () {
-  const BEST_KEY = "osce_best_v2";
+  const BEST_KEY = "osce_best_v3";
   const MODES = [
-    { key: "order", name: "A 順番タップ", desc: "バラバラの項目を、はじめから順にタップ。タイムを競う", scope: "task", hasAnswer: false, hasOrder: false },
-    { key: "next", name: "B 次なに？", desc: "今の項目の次を答える（順番・ランダム、選択式・自己判定を選べる）", scope: "task", hasAnswer: true, defaultAnswer: "choice", hasOrder: true },
-    { key: "kata", name: "C 型えらび", desc: "課題名を見て、正しい塊の並びを答える（全8課題）", scope: "all", hasAnswer: true, defaultAnswer: "choice", hasOrder: false },
-    { key: "missing", name: "D 抜けさがし", desc: "塊から1つ抜けた項目を答える（自己判定・4択を選べる）", scope: "task", hasAnswer: true, defaultAnswer: "recall", hasOrder: false },
-    { key: "compare", name: "E 課題くらべ", desc: "似た課題とくらべて、この課題だけでやることを答える", scope: "task", hasAnswer: true, defaultAnswer: "choice", hasOrder: false }
+    {
+      key: "flash",
+      name: "① 1分フラッシュ（おすすめ）",
+      desc: "塊や「違い」のお題が次々出る。頭で全部思い浮かべて、抜けた項目だけチェック"
+    },
+    {
+      key: "missing",
+      name: "② 抜けさがし（スキマ時間用）",
+      desc: "塊の中で1つだけ「？？？」になった項目を当てる（自己判定・4択を選べる）"
+    }
   ];
-  const SPEED_SEC = { slow: 0, normal: 6, real: 3 };
-  const LIMIT_RATE = { next: 1, kata: 2, missing: 1.5, compare: 1.5 };
-  const PARTNERS = {
-    task1: ["task3", "task5"], task3: ["task1", "task5", "task4"], task5: ["task1", "task3"],
-    task2: ["task4", "task6"], task4: ["task2", "task6", "task3"], task6: ["task2", "task4"],
-    task7: ["task3", "task4"], task8: ["task7"]
+
+  // モードごとの直近の設定
+  const modeOpts = {
+    flash: { scope: "all", speed: "normal" },
+    missing: { scope: "task", answer: "recall", speed: "normal" }
   };
 
-  // モードごとの直近の設定を記憶（ページ内）
-  const modeOpts = {
-    order: { speed: "normal", answer: "choice", order: "seq" },
-    next: { speed: "normal", answer: "choice", order: "seq" },
-    kata: { speed: "normal", answer: "choice", order: "seq" },
-    missing: { speed: "normal", answer: "recall", order: "seq" },
-    compare: { speed: "normal", answer: "choice", order: "seq" }
-  };
+  const FLASH_SEC = { slow: 0, normal: 12, real: 8 };
+  const MISSING_SEC = { slow: 0, normal: 6, real: 3 };
 
   const taskSelect = document.getElementById("quiz-task-select");
   const listBtn = document.getElementById("quiz-list-btn");
@@ -50,22 +48,10 @@
   }
   function findTask(id) { return OSCE_TASKS.find(t => t.id === id) || null; }
   function getTask(id) { return findTask(id) || OSCE_TASKS[0]; }
-  function taskNo(task) { return Number(task.id.replace("task", "")); }
   function flatItems(task) {
     const out = [];
-    task.chunks.forEach(c => c.items.forEach((i, k) => out.push(Object.assign({}, i, {
-      chunkTitle: c.title, chunkStep: c.step, idxInChunk: k, chunkLen: c.items.length
-    }))));
+    task.chunks.forEach(c => c.items.forEach(i => out.push(Object.assign({}, i, { chunkTitle: c.title }))));
     return out;
-  }
-  function normText(t) {
-    return t.replace(/（.*?）/g, "").replace(/患者・来局者|来局者/g, "患者").replace(/\s/g, "");
-  }
-  function owners(item) {
-    const tag = item.diffTag || "";
-    if (tag.includes("病棟・在宅")) return [3, 4, 7];
-    const m = tag.match(/課題([\d・]+)/);
-    return m ? m[1].split("・").map(Number) : null;
   }
   function uniqueTexts(list, exclude) {
     const seen = new Set([exclude]);
@@ -81,37 +67,35 @@
     return s < 60 ? `${s.toFixed(1)}秒` : `${Math.floor(s / 60)}分${Math.round(s % 60)}秒`;
   }
 
-  // ==================== 自己ベスト（端末に保存） ====================
+  // ==================== 自己ベスト（端末保存） ====================
   function loadBest() {
     try { return JSON.parse(localStorage.getItem(BEST_KEY)) || {}; } catch { return {}; }
   }
   function saveBest(obj) {
-    try { localStorage.setItem(BEST_KEY, JSON.stringify(obj)); } catch { /* 保存できなくても続ける */ }
+    try { localStorage.setItem(BEST_KEY, JSON.stringify(obj)); } catch {}
   }
   function bestKey(mode, taskId, opt) {
-    const m = MODES.find(x => x.key === mode);
-    const scope = m.scope === "all" ? "all" : taskId;
-    if (mode === "order") return `order:${scope}`;
-    const ord = m.hasOrder ? opt.order : "-";
-    return `${mode}:${scope}:${opt.speed}:${opt.answer}:${ord}`;
+    const sc = opt.scope === "all" ? "all" : taskId;
+    if (mode === "flash") return `flash:${sc}:${opt.speed}`;
+    return `missing:${sc}:${opt.speed}:${opt.answer}`;
   }
-  function isBetter(mode, a, b) {
+  function isBetter(a, b) {
     if (!b) return true;
-    if (mode === "order") return a.penaltyMs < b.penaltyMs;
-    if (a.correct !== b.correct) return a.correct > b.correct;
+    const rateA = a.correct / Math.max(1, a.total);
+    const rateB = b.correct / Math.max(1, b.total);
+    if (rateA !== rateB) return rateA > rateB;
     return a.timeMs < b.timeMs;
   }
-  function bestText(mode, b) {
+  function bestText(b) {
     if (!b) return "記録なし";
-    return mode === "order"
-      ? `自己ベスト ${fmtMs(b.penaltyMs)}（ミス${b.misses}）`
-      : `自己ベスト ${b.correct}/${b.total}問・${fmtMs(b.timeMs)}`;
+    const pct = Math.round((b.correct / Math.max(1, b.total)) * 100);
+    return `自己ベスト ${b.correct}/${b.total}（${pct}%）・${fmtMs(b.timeMs)}`;
   }
   function recordBest(mode, taskId, opt, rec) {
     const all = loadBest();
     const key = bestKey(mode, taskId, opt);
     const prev = all[key];
-    const better = isBetter(mode, rec, prev);
+    const better = isBetter(rec, prev);
     if (better) { all[key] = rec; saveBest(all); }
     return { better, prev };
   }
@@ -129,6 +113,7 @@
     area.innerHTML = "";
     modeGrid.innerHTML = "";
     const best = loadBest();
+
     MODES.forEach(m => {
       const opt = modeOpts[m.key];
       const b = best[bestKey(m.key, taskSelect.value, opt)];
@@ -138,14 +123,14 @@
       btn.innerHTML = `
         <div class="qm-name">${m.name}</div>
         <div class="qm-desc">${m.desc}</div>
-        <div class="qm-best">${esc(bestText(m.key, b))}</div>
+        <div class="qm-best">${esc(bestText(b))}</div>
       `;
       btn.addEventListener("click", () => renderModeConfig(m.key));
       modeGrid.appendChild(btn);
     });
   }
 
-  // ==================== モード別設定画面（モードを選んだ直後） ====================
+  // ==================== モード別設定画面 ====================
   function renderModeConfig(modeKey) {
     stop();
     lastMode = modeKey;
@@ -154,41 +139,43 @@
     const opt = modeOpts[modeKey];
     const best = loadBest();
 
-    const taskRow = m.scope === "task" ? `
+    const scopeRow = `
       <div class="cfg-group">
+        <div class="cfg-label">出題範囲</div>
+        <div class="cfg-pills" id="cfg-scope-pills">
+          <button type="button" class="cfg-pill ${opt.scope === "all" ? "active" : ""}" data-val="all">全8課題からランダム</button>
+          <button type="button" class="cfg-pill ${opt.scope === "task" ? "active" : ""}" data-val="task">選んだ1課題だけ</button>
+        </div>
+      </div>
+      <div class="cfg-group ${opt.scope === "all" ? "hidden" : ""}" id="cfg-task-wrap">
         <label class="cfg-label" for="cfg-task">対象課題</label>
         <select id="cfg-task" class="app-select">
           ${OSCE_TASKS.map(t => `<option value="${t.id}" ${t.id === taskSelect.value ? "selected" : ""}>${esc(t.num)} ${esc(t.title)}</option>`).join("")}
         </select>
-      </div>` : `<div class="cfg-note">全8課題から出題します</div>`;
+      </div>`;
 
-    const answerRow = m.hasAnswer ? `
+    const answerRow = modeKey === "missing" ? `
       <div class="cfg-group">
         <div class="cfg-label">問題の答え方</div>
         <div class="cfg-pills" id="cfg-answer-pills">
-          <button type="button" class="cfg-pill ${opt.answer === "choice" ? "active" : ""}" data-val="choice">${modeKey === "kata" ? "3択で選ぶ" : "4択で選ぶ"}</button>
           <button type="button" class="cfg-pill ${opt.answer === "recall" ? "active" : ""}" data-val="recall">頭で思い浮かべて自己判定</button>
+          <button type="button" class="cfg-pill ${opt.answer === "choice" ? "active" : ""}" data-val="choice">4択で選ぶ</button>
         </div>
       </div>` : "";
 
-    const orderRow = m.hasOrder ? `
-      <div class="cfg-group">
-        <div class="cfg-label">出題の順番</div>
-        <div class="cfg-pills" id="cfg-order-pills">
-          <button type="button" class="cfg-pill ${opt.order === "seq" ? "active" : ""}" data-val="seq">はじめから順番</button>
-          <button type="button" class="cfg-pill ${opt.order === "rand" ? "active" : ""}" data-val="rand">ランダム順</button>
-        </div>
-      </div>` : "";
+    const speedLabels = modeKey === "flash"
+      ? ["ふつう（1問12秒）", "本番（1問8秒）", "制限なし"]
+      : ["ふつう（約6秒）", "本番（約3秒）", "制限なし"];
 
-    const speedRow = modeKey !== "order" ? `
+    const speedRow = `
       <div class="cfg-group">
         <div class="cfg-label">1問あたりの制限時間</div>
         <div class="cfg-pills" id="cfg-speed-pills">
-          <button type="button" class="cfg-pill ${opt.speed === "normal" ? "active" : ""}" data-val="normal">ふつう（約6秒）</button>
-          <button type="button" class="cfg-pill ${opt.speed === "real" ? "active" : ""}" data-val="real">本番（約3秒）</button>
-          <button type="button" class="cfg-pill ${opt.speed === "slow" ? "active" : ""}" data-val="slow">制限なし</button>
+          <button type="button" class="cfg-pill ${opt.speed === "normal" ? "active" : ""}" data-val="normal">${speedLabels[0]}</button>
+          <button type="button" class="cfg-pill ${opt.speed === "real" ? "active" : ""}" data-val="real">${speedLabels[1]}</button>
+          <button type="button" class="cfg-pill ${opt.speed === "slow" ? "active" : ""}" data-val="slow">${speedLabels[2]}</button>
         </div>
-      </div>` : `<div class="cfg-note">タイムアタック形式で計測します（ミス1回ごとに＋3秒）</div>`;
+      </div>`;
 
     area.innerHTML = `
       <div class="quiz-card">
@@ -197,9 +184,8 @@
           <span class="quiz-num">${esc(m.name)}</span>
         </div>
         <p class="cfg-desc">${esc(m.desc)}</p>
-        ${taskRow}
+        ${scopeRow}
         ${answerRow}
-        ${orderRow}
         ${speedRow}
         <div class="cfg-best" id="cfg-best-text"></div>
         <button class="timer-btn primary cfg-start-btn" id="cfg-start" type="button">この設定でスタート</button>
@@ -207,19 +193,19 @@
     `;
 
     function updateBestLine() {
-      const curTaskId = m.scope === "task" ? document.getElementById("cfg-task").value : "all";
+      const taskWrap = document.getElementById("cfg-task-wrap");
+      if (taskWrap) taskWrap.classList.toggle("hidden", opt.scope === "all");
+      const curTaskId = opt.scope === "all" ? "all" : document.getElementById("cfg-task").value;
       const b = best[bestKey(modeKey, curTaskId, opt)];
-      document.getElementById("cfg-best-text").textContent = bestText(modeKey, b);
+      document.getElementById("cfg-best-text").textContent = bestText(b);
     }
 
     document.getElementById("cfg-back").addEventListener("click", renderSetup);
-    if (m.scope === "task") {
-      const sel = document.getElementById("cfg-task");
-      sel.addEventListener("change", () => {
-        taskSelect.value = sel.value;
-        updateBestLine();
-      });
-    }
+    const sel = document.getElementById("cfg-task");
+    sel.addEventListener("change", () => {
+      taskSelect.value = sel.value;
+      updateBestLine();
+    });
 
     function bindPills(containerId, prop) {
       const wrap = document.getElementById(containerId);
@@ -232,8 +218,8 @@
         });
       });
     }
+    bindPills("cfg-scope-pills", "scope");
     bindPills("cfg-answer-pills", "answer");
-    bindPills("cfg-order-pills", "order");
     bindPills("cfg-speed-pills", "speed");
     updateBestLine();
 
@@ -265,267 +251,263 @@
     stop();
     lastMode = key;
     setupEl.classList.add("hidden");
-    const task = getTask(taskSelect.value);
     const opt = Object.assign({}, modeOpts[key]);
-    if (key === "order") startOrder(task, opt);
-    else if (key === "next") startQuestions(key, task, buildNext(task, opt.order === "rand"), opt);
-    else if (key === "kata") startQuestions(key, null, buildKata(), opt);
-    else if (key === "missing") startQuestions(key, task, buildMissing(task), opt);
-    else if (key === "compare") startQuestions(key, task, buildCompare(task), opt);
+    const task = opt.scope === "all" ? null : getTask(taskSelect.value);
+    if (key === "flash") startFlash(task, opt);
+    else if (key === "missing") startMissing(task, opt);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
-  // ==================== 問題づくり ====================
-  function buildNext(task, isRandom) {
-    const items = flatItems(task);
-    const qs = [];
-    for (let i = 0; i < items.length - 1; i++) {
-      const cur = items[i];
-      const ans = items[i + 1];
-      const near = items.filter((x, j) => j !== i && j !== i + 1 && Math.abs(j - i) <= 4);
-      const far = items.filter((x, j) => j !== i && j !== i + 1 && Math.abs(j - i) > 4);
-      const wrongs = uniqueTexts(shuffle(near).concat(shuffle(far)), ans.text).slice(0, 3);
-      qs.push({
-        prompt: `「${cur.text}」の次は？`,
-        tag: isRandom ? `${cur.chunkTitle}` : `${i + 1}→${i + 2}番目（全${items.length}）`,
-        choices: shuffle([ans.text, ...wrongs]),
-        answer: ans.text,
-        hint: ans.hint || "",
-        itemId: ans.id
-      });
-    }
-    return isRandom ? shuffle(qs) : qs;
-  }
+  // ==================== ① 1分フラッシュ（塊・違いを全部思い浮かべる） ====================
+  function buildFlashCards(task) {
+    const targetTasks = task ? [task] : OSCE_TASKS;
+    const cards = [];
 
-  function buildKata() {
-    return shuffle(OSCE_TASKS).map(task => {
-      const mids = task.chunks.filter(c => c.step.startsWith("塊")).map(c => c.title);
-      const correct = mids.join(" → ");
-      const others = Array.from(new Set(OSCE_TASKS.filter(t => t.id !== task.id)
-        .flatMap(t => t.chunks.filter(c => c.step.startsWith("塊")).map(c => c.title))
-        .filter(t => !mids.includes(t))));
-      const cands = new Set([correct]);
-      let guard = 0;
-      while (cands.size < 3 && guard < 80) {
-        guard++;
-        let arr;
-        if (mids.length >= 3 && Math.random() < 0.6) {
-          arr = shuffle(mids);
-        } else {
-          arr = mids.slice();
-          arr[Math.floor(Math.random() * arr.length)] = others[Math.floor(Math.random() * others.length)];
+    targetTasks.forEach(t => {
+      // 各塊（項目2つ以上のメイン塊）
+      t.chunks.forEach(c => {
+        if (c.items.length >= 2) {
+          cards.push({
+            taskNum: t.num,
+            taskTitle: t.title,
+            tag: `${t.num}・${c.step}`,
+            title: `${c.title}（${c.items.length}つ）`,
+            prompt: `${t.num}「${t.title}」の【${c.title}】を ${c.items.length}つ 思い浮かべて！`,
+            items: c.items
+          });
         }
-        cands.add(arr.join(" → "));
-      }
-      return {
-        prompt: `${task.num}「${task.title}」の塊の並びは？`,
-        tag: task.groupLabel,
-        choices: shuffle(Array.from(cands)),
-        answer: correct,
-        hint: "",
-        itemId: null
-      };
-    });
-  }
-
-  function buildMissing(task) {
-    const chunks = task.chunks.filter(c => c.items.length >= 2);
-    const all = flatItems(task);
-    const picks = [];
-    chunks.forEach(c => picks.push([c, c.items[Math.floor(Math.random() * c.items.length)]]));
-    let guard = 0;
-    while (picks.length < 8 && guard < 200) {
-      guard++;
-      const c = chunks[Math.floor(Math.random() * chunks.length)];
-      const it = c.items[Math.floor(Math.random() * c.items.length)];
-      if (!picks.some(p => p[1].id === it.id)) picks.push([c, it]);
-    }
-    return shuffle(picks).slice(0, 8).map(([c, it]) => {
-      const listHtml = c.items.map(x => x.id === it.id
-        ? `<li class="flow-gap">？？？</li>`
-        : `<li>${esc(x.text)}</li>`).join("");
-      const wrongs = uniqueTexts(shuffle(all.filter(x => x.chunkTitle !== c.title)), it.text).slice(0, 3);
-      return {
-        prompt: `塊「${c.title}」で抜けている項目は？`,
-        tag: task.num,
-        sub: `<ol class="flow-items compact">${listHtml}</ol>`,
-        choices: shuffle([it.text, ...wrongs]),
-        answer: it.text,
-        hint: it.hint || "",
-        itemId: it.id
-      };
-    });
-  }
-
-  function buildCompare(task) {
-    const qs = [];
-    const make = (X, Y) => {
-      const xItems = flatItems(X);
-      const yItems = flatItems(Y);
-      const xNorm = new Set(xItems.map(i => normText(i.text)));
-      const yNorm = new Set(yItems.map(i => normText(i.text)));
-      xItems.forEach(it => {
-        if (!it.isDiff) return;
-        const own = owners(it);
-        if (!own || own.includes(taskNo(Y))) return;
-        if (yNorm.has(normText(it.text))) return;
-        const common = yItems.filter(y => xNorm.has(normText(y.text)));
-        const yOnly = yItems.filter(y => !xNorm.has(normText(y.text)));
-        const wrongs = uniqueTexts(shuffle(common).concat(shuffle(yOnly)), it.text).slice(0, 3);
-        if (wrongs.length < 3) return;
-        qs.push({
-          prompt: `${Y.num}（${Y.title}）ではやらず、${X.num}（${X.title}）でやるのは？`,
-          tag: `${X.num} と ${Y.num}`,
-          choices: shuffle([it.text, ...wrongs]),
-          answer: it.text,
-          hint: it.hint || "",
-          itemId: it.id
+      });
+      // この課題だけの違い（2つ以上ある課題）
+      const diffs = flatItems(t).filter(i => i.isDiff);
+      if (diffs.length >= 2) {
+        cards.push({
+          taskNum: t.num,
+          taskTitle: t.title,
+          tag: `${t.num}・★違いまとめ`,
+          title: `★この課題の追加・注目ポイント（${diffs.length}つ）`,
+          prompt: `${t.num}「${t.title}」の【★他課題との違い】を ${diffs.length}つ 思い浮かべて！`,
+          items: diffs
         });
-      });
-    };
-    (PARTNERS[task.id] || []).map(findTask).filter(Boolean).forEach(P => {
-      make(task, P);
-      make(P, task);
+      }
     });
-    return shuffle(qs).slice(0, 8);
+
+    const shuffled = shuffle(cards);
+    return task ? shuffled : shuffled.slice(0, 5); // 全課題ランダムは1分で終わる5問
   }
 
-  // ==================== A 順番タップ ====================
-  function startOrder(task, opt) {
-    const items = flatItems(task);
-    state = { mode: "order", task, opt, items, pos: 0, misses: 0, missedIds: new Set(), start: performance.now() };
-    area.innerHTML = `
-      <div class="quiz-card">
-        <div class="quiz-play-head">
-          <span class="quiz-num">A 順番タップ：${esc(task.num)} ${esc(task.title)}</span>
-          <button class="quit-btn" id="q-quit" type="button">✕ やめる</button>
-        </div>
-        <div class="quiz-stats">
-          <span id="q-progress">0 / ${items.length}</span>
-          <span id="q-clock">0.0秒</span>
-          <span id="q-miss">ミス 0</span>
-        </div>
-        <div class="order-next" id="q-next-hint"></div>
-        <div class="order-done" id="q-done-list"></div>
-        <div class="order-grid" id="q-order-grid"></div>
-      </div>`;
-    document.getElementById("q-quit").addEventListener("click", () => renderModeConfig("order"));
-
-    const grid = document.getElementById("q-order-grid");
-    const hintEl = document.getElementById("q-next-hint");
-    const doneEl = document.getElementById("q-done-list");
-    const placed = [];
-
-    function updateHint() {
-      const it = items[state.pos];
-      hintEl.textContent = `${state.pos + 1}番目はどれ？（いま：${it.chunkStep} ${it.chunkTitle} ${it.idxInChunk + 1}/${it.chunkLen}）`;
-    }
-
-    shuffle(items).forEach(it => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "order-btn";
-      btn.textContent = it.text;
-      btn.addEventListener("click", () => {
-        if (!state || state.mode !== "order") return;
-        const expected = items[state.pos];
-        if (it.id === expected.id) {
-          btn.remove();
-          placed.push(it.text);
-          state.pos++;
-          document.getElementById("q-progress").textContent = `${state.pos} / ${items.length}`;
-          doneEl.innerHTML = placed.slice(-3).map(t => `<div>✓ ${esc(t)}</div>`).join("");
-          if (state.pos >= items.length) finishOrder();
-          else updateHint();
-        } else {
-          state.misses++;
-          state.missedIds.add(expected.id);
-          document.getElementById("q-miss").textContent = `ミス ${state.misses}`;
-          btn.classList.remove("shake");
-          void btn.offsetWidth;
-          btn.classList.add("shake");
-        }
-      });
-      grid.appendChild(btn);
-    });
-    updateHint();
-
-    tickId = setInterval(() => {
-      const el = document.getElementById("q-clock");
-      if (el && state) el.textContent = fmtMs(performance.now() - state.start);
-    }, 100);
+  function startFlash(task, opt) {
+    const cards = buildFlashCards(task);
+    const limitSec = FLASH_SEC[opt.speed] || 0;
+    state = { mode: "flash", task, opt, cards, idx: 0, limitSec, log: [] };
+    renderFlashCard();
   }
 
-  function finishOrder() {
-    stop();
-    const timeMs = performance.now() - state.start;
-    const penaltyMs = timeMs + state.misses * 3000;
-    const rec = { timeMs, penaltyMs, misses: state.misses, total: state.items.length };
-    const { better, prev } = recordBest("order", state.task.id, state.opt, rec);
-    const rows = state.items.map((it, i) => {
-      const miss = state.missedIds.has(it.id);
-      return `
-        <div class="result-row ${miss ? "ng" : "ok"}">
-          <span class="r-mark">${miss ? "× 迷った" : "○"}</span>
-          <div class="r-body"><div class="r-q">${i + 1}. ${esc(it.text)}</div><div class="r-a">${esc(it.chunkTitle)}</div></div>
-        </div>`;
-    }).join("");
-    renderResult({
-      title: `A 順番タップ：${state.task.num} ${state.task.title}`,
-      scoreLine: `${fmtMs(timeMs)}　ミス ${state.misses}回`,
-      subLine: `ミス1回＝3秒の加算で ${fmtMs(penaltyMs)}`,
-      better, prevText: bestText("order", prev),
-      rows, weakIds: Array.from(state.missedIds)
-    });
-  }
-
-  // ==================== B〜E 共通ランナー ====================
-  function startQuestions(modeKey, task, qs, opt) {
-    if (!qs.length) {
-      area.innerHTML = `
-        <div class="empty-state">
-          <strong>この課題では出せる問題がありません</strong>
-          別の課題かモードを選んでください。
-          <div style="margin-top:10px;"><button class="quit-btn" id="q-empty-back" type="button">← モードを選び直す</button></div>
-        </div>`;
-      document.getElementById("q-empty-back").addEventListener("click", renderSetup);
-      return;
-    }
-    const base = SPEED_SEC[opt.speed];
-    const limitSec = base ? Math.round(base * (LIMIT_RATE[modeKey] || 1)) : 0;
-    state = { mode: modeKey, task, opt, qs, idx: 0, limitSec, recall: opt.answer === "recall", log: [] };
-    renderQuestion();
-  }
-
-  function renderQuestion() {
-    const q = state.qs[state.idx];
-    const m = MODES.find(x => x.key === state.mode);
+  function renderFlashCard() {
+    const card = state.cards[state.idx];
     const usedMs = state.log.reduce((s, l) => s + l.ms, 0);
     area.innerHTML = `
       <div class="quiz-card">
         <div class="quiz-play-head">
-          <span class="quiz-num">${m.name}　${state.idx + 1} / ${state.qs.length}</span>
+          <span class="quiz-num">① 1分フラッシュ　${state.idx + 1} / ${state.cards.length}</span>
           <button class="quit-btn" id="q-quit" type="button">✕ やめる</button>
         </div>
         <div class="quiz-stats">
-          <span>${esc(q.tag || "")}${state.recall ? "・自己判定" : ""}</span>
+          <span>${esc(card.tag)}</span>
+          <span id="q-clock">${fmtMs(usedMs)}</span>
+          <span>お題 ${card.items.length}項目</span>
+        </div>
+        ${state.limitSec ? `<div class="q-timebar"><div class="q-timebar-fill" id="q-timebar"></div></div>` : ""}
+        <div class="flash-prompt-box">
+          <div class="flash-task-name">${esc(card.taskNum)} ${esc(card.taskTitle)}</div>
+          <div class="flash-title">${esc(card.title)}</div>
+          <p class="recall-prompt" style="margin-top:8px;">頭の中で全部思い浮かべたら（または声に出したら）押してください</p>
+        </div>
+        <div id="flash-body">
+          <button class="timer-btn primary recall-reveal-btn" id="f-reveal-btn" type="button">答えを見る</button>
+        </div>
+      </div>`;
+
+    document.getElementById("q-quit").addEventListener("click", () => renderModeConfig("flash"));
+
+    const qStart = performance.now();
+    let revealed = false;
+
+    function reveal(timedOut) {
+      if (revealed) return;
+      revealed = true;
+      stop();
+      const elapsedMs = Math.min(performance.now() - qStart, state.limitSec ? state.limitSec * 1000 : Infinity);
+      const missedSet = new Set();
+      const bodyEl = document.getElementById("flash-body");
+
+      bodyEl.innerHTML = `
+        <div class="flash-guide">${timedOut ? "時間切れ！" : ""}言えなかった・抜けた項目だけタップしてください（全部言えたらそのまま次へ）</div>
+        <div class="flash-check-list" id="f-check-list"></div>
+        <button class="timer-btn primary recall-reveal-btn" id="f-next-btn" type="button" style="margin-top:12px;">
+          ${state.idx + 1 < state.cards.length ? "チェック完了 → 次の問題へ" : "チェック完了 → 結果を見る"}
+        </button>
+      `;
+
+      const listEl = document.getElementById("f-check-list");
+      card.items.forEach(item => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "flash-item-btn";
+        const diffTag = item.isDiff ? `<span class="diff-inline-tag">${esc(item.diffTag)}</span>` : "";
+        btn.innerHTML = `
+          <span class="f-status">○ 言えた</span>
+          <div class="f-text-wrap">
+            <div class="f-text">${diffTag}${esc(item.text)}</div>
+            <div class="f-hint">言い方例：${esc(item.hint)}</div>
+          </div>
+        `;
+        btn.addEventListener("click", () => {
+          const isMiss = btn.classList.toggle("is-miss");
+          const st = btn.querySelector(".f-status");
+          if (isMiss) {
+            missedSet.add(item.id);
+            st.textContent = "× 抜けた";
+          } else {
+            missedSet.delete(item.id);
+            st.textContent = "○ 言えた";
+          }
+        });
+        listEl.appendChild(btn);
+      });
+
+      document.getElementById("f-next-btn").addEventListener("click", () => {
+        state.log.push({ card, missedIds: Array.from(missedSet), ms: elapsedMs });
+        state.idx++;
+        if (state.idx >= state.cards.length) finishFlash();
+        else renderFlashCard();
+      });
+    }
+
+    document.getElementById("f-reveal-btn").addEventListener("click", () => reveal(false));
+
+    tickId = setInterval(() => {
+      const el = performance.now() - qStart;
+      const clock = document.getElementById("q-clock");
+      if (clock) clock.textContent = fmtMs(usedMs + el);
+      if (state.limitSec) {
+        const limitMs = state.limitSec * 1000;
+        const rest = Math.max(0, 1 - el / limitMs);
+        const bar = document.getElementById("q-timebar");
+        if (bar) {
+          bar.style.width = `${rest * 100}%`;
+          bar.classList.toggle("warn", rest < 0.34);
+        }
+        if (el >= limitMs) reveal(true);
+      }
+    }, 50);
+  }
+
+  function finishFlash() {
+    stop();
+    let totalItems = 0;
+    let missedTotal = 0;
+    const weakIds = [];
+    const rows = [];
+
+    state.log.forEach(entry => {
+      const missSet = new Set(entry.missedIds);
+      entry.card.items.forEach(item => {
+        totalItems++;
+        const isMiss = missSet.has(item.id);
+        if (isMiss) {
+          missedTotal++;
+          weakIds.push(item.id);
+        }
+        rows.push(`
+          <div class="result-row ${isMiss ? "ng" : "ok"}">
+            <span class="r-mark">${isMiss ? "× 抜けた" : "○"}</span>
+            <div class="r-body">
+              <div class="r-q">${esc(item.text)}</div>
+              <div class="r-a">${esc(entry.card.tag)}：${esc(entry.card.title)}</div>
+            </div>
+          </div>
+        `);
+      });
+    });
+
+    const correct = totalItems - missedTotal;
+    const pct = Math.round((correct / Math.max(1, totalItems)) * 100);
+    const timeMs = state.log.reduce((s, l) => s + l.ms, 0);
+    const taskId = state.task ? state.task.id : "all";
+    const { better, prev } = recordBest("flash", taskId, state.opt, { correct, total: totalItems, timeMs });
+
+    renderResult({
+      title: `① 1分フラッシュ：${state.task ? `${state.task.num} ${state.task.title}` : "全8課題ランダム"}`,
+      scoreLine: `${correct} / ${totalItems} 項目言えた（${pct}%）`,
+      subLine: `合計 ${fmtMs(timeMs)}（${state.log.length}お題）`,
+      better, prevText: bestText(prev),
+      rows: rows.join(""),
+      weakIds
+    });
+  }
+
+  // ==================== ② 抜けさがし（自己判定 / 4択） ====================
+  function buildMissingQuestions(task) {
+    const targetTasks = task ? [task] : OSCE_TASKS;
+    const pool = [];
+
+    targetTasks.forEach(t => {
+      const all = flatItems(t);
+      t.chunks.filter(c => c.items.length >= 2).forEach(c => {
+        c.items.forEach(it => {
+          const listHtml = c.items.map(x => x.id === it.id
+            ? `<li class="flow-gap">？？？</li>`
+            : `<li>${esc(x.text)}</li>`).join("");
+          const wrongs = uniqueTexts(shuffle(all.filter(x => x.chunkTitle !== c.title)), it.text).slice(0, 3);
+          pool.push({
+            prompt: `${t.num}「${t.title}」の塊【${c.title}】で抜けている項目は？`,
+            tag: `${t.num}・${c.title}`,
+            sub: `<ol class="flow-items compact">${listHtml}</ol>`,
+            choices: shuffle([it.text, ...wrongs]),
+            answer: it.text,
+            hint: it.hint || "",
+            itemId: it.id
+          });
+        });
+      });
+    });
+
+    return shuffle(pool).slice(0, 8);
+  }
+
+  function startMissing(task, opt) {
+    const qs = buildMissingQuestions(task);
+    const limitSec = MISSING_SEC[opt.speed] || 0;
+    state = { mode: "missing", task, opt, qs, idx: 0, limitSec, recall: opt.answer === "recall", log: [] };
+    renderMissingQuestion();
+  }
+
+  function renderMissingQuestion() {
+    const q = state.qs[state.idx];
+    const usedMs = state.log.reduce((s, l) => s + l.ms, 0);
+    area.innerHTML = `
+      <div class="quiz-card">
+        <div class="quiz-play-head">
+          <span class="quiz-num">② 抜けさがし　${state.idx + 1} / ${state.qs.length}</span>
+          <button class="quit-btn" id="q-quit" type="button">✕ やめる</button>
+        </div>
+        <div class="quiz-stats">
+          <span>${esc(q.tag)}${state.recall ? "・自己判定" : "・4択"}</span>
           <span id="q-clock">${fmtMs(usedMs)}</span>
           <span>正解 ${state.log.filter(l => l.ok).length}</span>
         </div>
         ${state.limitSec ? `<div class="q-timebar"><div class="q-timebar-fill" id="q-timebar"></div></div>` : ""}
         <div class="quiz-q">${esc(q.prompt)}</div>
-        ${q.sub || ""}
+        ${q.sub}
         <div class="quiz-choices" id="q-choices"></div>
       </div>`;
-    document.getElementById("q-quit").addEventListener("click", () => renderModeConfig(state.mode));
+    document.getElementById("q-quit").addEventListener("click", () => renderModeConfig("missing"));
 
     const choicesEl = document.getElementById("q-choices");
     const qStart = performance.now();
 
     if (state.recall) {
       let revealed = false;
-      let elapsedMs = 0;
-
       choicesEl.innerHTML = `
         <p class="recall-prompt">頭で思い浮かべたら（または声に出したら）押してください</p>
         <button class="timer-btn primary recall-reveal-btn" id="q-reveal-btn" type="button">答えを見る</button>
@@ -535,7 +517,7 @@
         if (revealed) return;
         revealed = true;
         stop();
-        elapsedMs = Math.min(performance.now() - qStart, state.limitSec ? state.limitSec * 1000 : Infinity);
+        const elapsedMs = Math.min(performance.now() - qStart, state.limitSec ? state.limitSec * 1000 : Infinity);
         const hintHtml = q.hint ? `<div class="recall-answer-hint">言い方例：${esc(q.hint)}</div>` : "";
         choicesEl.innerHTML = `
           <div class="recall-answer-box">
@@ -551,40 +533,24 @@
         document.getElementById("q-self-ok").addEventListener("click", () => {
           state.log.push({ q, choice: "○ 言えた", ok: true, timedOut, ms: elapsedMs });
           state.idx++;
-          if (state.idx >= state.qs.length) finishQuestions();
-          else renderQuestion();
+          if (state.idx >= state.qs.length) finishMissing();
+          else renderMissingQuestion();
         });
         document.getElementById("q-self-ng").addEventListener("click", () => {
           state.log.push({ q, choice: "× 言えなかった", ok: false, timedOut, ms: elapsedMs });
           state.idx++;
-          if (state.idx >= state.qs.length) finishQuestions();
-          else renderQuestion();
+          if (state.idx >= state.qs.length) finishMissing();
+          else renderMissingQuestion();
         });
       }
 
       document.getElementById("q-reveal-btn").addEventListener("click", () => revealAnswer(false));
-
-      tickId = setInterval(() => {
-        const el = performance.now() - qStart;
-        const clock = document.getElementById("q-clock");
-        if (clock) clock.textContent = fmtMs(usedMs + el);
-        if (state.limitSec) {
-          const limitMs = state.limitSec * 1000;
-          const rest = Math.max(0, 1 - el / limitMs);
-          const bar = document.getElementById("q-timebar");
-          if (bar) {
-            bar.style.width = `${rest * 100}%`;
-            bar.classList.toggle("warn", rest < 0.34);
-          }
-          if (el >= limitMs) revealAnswer(true);
-        }
-      }, 50);
+      startCountdown(qStart, usedMs, () => revealAnswer(true));
       return;
     }
 
     let answered = false;
     const buttons = [];
-
     function answer(choice) {
       if (answered) return;
       answered = true;
@@ -604,8 +570,8 @@
       state.log.push({ q, choice, ok, timedOut: choice === null, ms });
       advanceId = setTimeout(() => {
         state.idx++;
-        if (state.idx >= state.qs.length) finishQuestions();
-        else renderQuestion();
+        if (state.idx >= state.qs.length) finishMissing();
+        else renderMissingQuestion();
       }, ok ? 450 : 1400);
     }
 
@@ -619,6 +585,10 @@
       buttons.push({ btn, text });
     });
 
+    startCountdown(qStart, usedMs, () => answer(null));
+  }
+
+  function startCountdown(qStart, usedMs, onTimeout) {
     tickId = setInterval(() => {
       const el = performance.now() - qStart;
       const clock = document.getElementById("q-clock");
@@ -631,19 +601,18 @@
           bar.style.width = `${rest * 100}%`;
           bar.classList.toggle("warn", rest < 0.34);
         }
-        if (el >= limitMs) answer(null);
+        if (el >= limitMs) onTimeout();
       }
     }, 50);
   }
 
-  function finishQuestions() {
+  function finishMissing() {
     stop();
     const correct = state.log.filter(l => l.ok).length;
     const total = state.log.length;
     const timeMs = state.log.reduce((s, l) => s + l.ms, 0);
     const taskId = state.task ? state.task.id : "all";
-    const { better, prev } = recordBest(state.mode, taskId, state.opt, { correct, total, timeMs });
-    const m = MODES.find(x => x.key === state.mode);
+    const { better, prev } = recordBest("missing", taskId, state.opt, { correct, total, timeMs });
     const rows = state.log.map(l => `
       <div class="result-row ${l.ok ? "ok" : "ng"}">
         <span class="r-mark">${l.ok ? "○" : (l.timedOut ? "× 時間切れ" : "×")}</span>
@@ -656,10 +625,10 @@
       </div>`).join("");
     const weakIds = state.log.filter(l => !l.ok && l.q.itemId).map(l => l.q.itemId);
     renderResult({
-      title: `${m.name}：${state.task ? `${state.task.num} ${state.task.title}` : "全8課題"}`,
+      title: `② 抜けさがし：${state.task ? `${state.task.num} ${state.task.title}` : "全8課題ランダム"}`,
       scoreLine: `${correct} / ${total} 問正解　${fmtMs(timeMs)}`,
       subLine: `1問あたり ${fmtMs(timeMs / Math.max(1, total))}`,
-      better, prevText: bestText(state.mode, prev),
+      better, prevText: bestText(prev),
       rows, weakIds
     });
   }
@@ -673,7 +642,7 @@
         <div class="quiz-explain">${esc(subLine)}</div>
         ${better ? `<div class="best-badge">★ 自己ベスト更新！</div>` : `<div class="best-prev">これまでの${esc(prevText)}</div>`}
         <div class="quiz-result-actions">
-          ${uniqWeak.length ? `<button class="mini-btn danger-outline" id="qr-weak" type="button">間違えた項目を弱点へ（${uniqWeak.length}件）</button>` : ""}
+          ${uniqWeak.length ? `<button class="mini-btn danger-outline" id="qr-weak" type="button">抜けた項目を弱点へ（${uniqWeak.length}件）</button>` : ""}
           <button class="mini-btn" id="qr-cfg" type="button">設定を変える</button>
           <button class="mini-btn" id="qr-modes" type="button">モード一覧へ</button>
           <button class="timer-btn primary" id="qr-retry" type="button">もう1回</button>
