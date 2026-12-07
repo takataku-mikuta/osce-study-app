@@ -235,27 +235,11 @@
         <div id="quiz-setup">
           <div class="test-control-card">
             <div class="test-select-row">
-              <label for="quiz-task-select">課題：</label>
+              <label for="quiz-task-select">対象課題：</label>
               <select id="quiz-task-select" class="app-select"></select>
-            </div>
-            <div class="test-select-row">
-              <label for="quiz-speed-select">スピード：</label>
-              <select id="quiz-speed-select" class="app-select">
-                <option value="normal">ふつう（1問およそ6秒）</option>
-                <option value="real">本番（1問およそ3秒）</option>
-                <option value="slow">ゆっくり（制限なし）</option>
-              </select>
               <button class="mini-btn" id="quiz-list-btn" type="button">流れ一覧を見る</button>
             </div>
-            <div class="test-select-row">
-              <label for="quiz-answer-select">答え方：</label>
-              <select id="quiz-answer-select" class="app-select">
-                <option value="auto">おまかせ（抜けさがしは頭で思い浮かべて自己判定）</option>
-                <option value="recall">全部 頭で思い浮かべて自己判定（本番向け）</option>
-                <option value="choice">全部 4択でサクッと</option>
-              </select>
-            </div>
-            <p class="voice-status">モードを選ぶとすぐ始まります。答えると自動で次の問題へ進みます。</p>
+            <p class="voice-status">まず下の5つからモードを選ぶと、スピードや答え方（選択式・自己判定）を選べます。</p>
           </div>
           <div class="quiz-mode-grid" id="quiz-mode-grid"></div>
         </div>

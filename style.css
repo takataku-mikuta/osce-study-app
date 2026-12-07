@@ -1670,6 +1670,95 @@ body {
   color: var(--navy);
 }
 
+/* モード別設定画面と見やすい「やめる」ボタン */
+.quit-btn {
+  min-height: 38px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  border: 2px solid var(--red);
+  background: var(--red-bg);
+  color: var(--red);
+  font-size: 13.5px;
+  font-weight: 900;
+  cursor: pointer;
+  font-family: inherit;
+  white-space: nowrap;
+}
+
+.quit-btn:active {
+  transform: scale(0.97);
+}
+
+.cfg-desc {
+  font-size: 13.5px;
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+
+.cfg-group {
+  margin-bottom: 14px;
+}
+
+.cfg-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--navy);
+  margin-bottom: 6px;
+}
+
+.cfg-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cfg-pill {
+  flex: 1;
+  min-width: 120px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--border);
+  background: #ffffff;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.cfg-pill.active {
+  background: var(--navy-soft);
+  border-color: var(--navy);
+  border-width: 2px;
+  color: var(--navy);
+  font-weight: 900;
+}
+
+.cfg-note {
+  font-size: 13px;
+  color: var(--muted);
+  background: #f8fafd;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 14px;
+}
+
+.cfg-best {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--teal);
+  margin-bottom: 12px;
+}
+
+.cfg-start-btn {
+  width: 100%;
+  min-height: 52px;
+  font-size: 16px;
+}
+
 .recall-judge-row {
   display: grid;
   grid-template-columns: 1fr 1fr;

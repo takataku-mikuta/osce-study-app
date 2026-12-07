@@ -1,12 +1,12 @@
-// スピード小テスト（A 順番タップ / B 次なに？ / C 型えらび / D 抜けさがし / E 課題くらべ）
+// スピード小テスト（モード選択 → モード別設定 → テスト開始）
 (function () {
-  const BEST_KEY = "osce_best_v1";
+  const BEST_KEY = "osce_best_v2";
   const MODES = [
-    { key: "order", name: "A 順番タップ", desc: "バラバラの項目を、はじめから順にタップ。タイムを競う", scope: "task" },
-    { key: "next", name: "B 次なに？", desc: "今の項目の次を答える。はじめからおわりまで連続", scope: "task" },
-    { key: "kata", name: "C 型えらび", desc: "課題名を見て、正しい塊の並びを答える（全8課題）", scope: "all" },
-    { key: "missing", name: "D 抜けさがし", desc: "塊から1つ抜けた項目を頭で思い浮かべて判定（4択も可）", scope: "task" },
-    { key: "compare", name: "E 課題くらべ", desc: "似た課題とくらべて、この課題だけでやることを当てる", scope: "task" }
+    { key: "order", name: "A 順番タップ", desc: "バラバラの項目を、はじめから順にタップ。タイムを競う", scope: "task", hasAnswer: false, hasOrder: false },
+    { key: "next", name: "B 次なに？", desc: "今の項目の次を答える（順番・ランダム、選択式・自己判定を選べる）", scope: "task", hasAnswer: true, defaultAnswer: "choice", hasOrder: true },
+    { key: "kata", name: "C 型えらび", desc: "課題名を見て、正しい塊の並びを答える（全8課題）", scope: "all", hasAnswer: true, defaultAnswer: "choice", hasOrder: false },
+    { key: "missing", name: "D 抜けさがし", desc: "塊から1つ抜けた項目を答える（自己判定・4択を選べる）", scope: "task", hasAnswer: true, defaultAnswer: "recall", hasOrder: false },
+    { key: "compare", name: "E 課題くらべ", desc: "似た課題とくらべて、この課題だけでやることを答える", scope: "task", hasAnswer: true, defaultAnswer: "choice", hasOrder: false }
   ];
   const SPEED_SEC = { slow: 0, normal: 6, real: 3 };
   const LIMIT_RATE = { next: 1, kata: 2, missing: 1.5, compare: 1.5 };
@@ -16,9 +16,16 @@
     task7: ["task3", "task4"], task8: ["task7"]
   };
 
+  // モードごとの直近の設定を記憶（ページ内）
+  const modeOpts = {
+    order: { speed: "normal", answer: "choice", order: "seq" },
+    next: { speed: "normal", answer: "choice", order: "seq" },
+    kata: { speed: "normal", answer: "choice", order: "seq" },
+    missing: { speed: "normal", answer: "recall", order: "seq" },
+    compare: { speed: "normal", answer: "choice", order: "seq" }
+  };
+
   const taskSelect = document.getElementById("quiz-task-select");
-  const speedSelect = document.getElementById("quiz-speed-select");
-  const answerSelect = document.getElementById("quiz-answer-select");
   const listBtn = document.getElementById("quiz-list-btn");
   const setupEl = document.getElementById("quiz-setup");
   const modeGrid = document.getElementById("quiz-mode-grid");
@@ -54,7 +61,6 @@
   function normText(t) {
     return t.replace(/（.*?）/g, "").replace(/患者・来局者|来局者/g, "患者").replace(/\s/g, "");
   }
-  // 違いマークから「その項目がある課題番号」を読む
   function owners(item) {
     const tag = item.diffTag || "";
     if (tag.includes("病棟・在宅")) return [3, 4, 7];
@@ -82,15 +88,12 @@
   function saveBest(obj) {
     try { localStorage.setItem(BEST_KEY, JSON.stringify(obj)); } catch { /* 保存できなくても続ける */ }
   }
-  function isRecallMode(mode) {
-    if (mode === "order") return false;
-    const v = answerSelect ? answerSelect.value : "auto";
-    return v === "recall" || (v === "auto" && mode === "missing");
-  }
-  function bestKey(mode, taskId, speed) {
+  function bestKey(mode, taskId, opt) {
     const m = MODES.find(x => x.key === mode);
-    const kind = mode === "order" ? "-" : (isRecallMode(mode) ? "recall" : "choice");
-    return `${mode}:${m.scope === "all" ? "all" : taskId}:${mode === "order" ? "-" : speed}:${kind}`;
+    const scope = m.scope === "all" ? "all" : taskId;
+    if (mode === "order") return `order:${scope}`;
+    const ord = m.hasOrder ? opt.order : "-";
+    return `${mode}:${scope}:${opt.speed}:${opt.answer}:${ord}`;
   }
   function isBetter(mode, a, b) {
     if (!b) return true;
@@ -104,9 +107,9 @@
       ? `自己ベスト ${fmtMs(b.penaltyMs)}（ミス${b.misses}）`
       : `自己ベスト ${b.correct}/${b.total}問・${fmtMs(b.timeMs)}`;
   }
-  function recordBest(mode, taskId, rec) {
+  function recordBest(mode, taskId, opt, rec) {
     const all = loadBest();
-    const key = bestKey(mode, taskId, speedSelect.value);
+    const key = bestKey(mode, taskId, opt);
     const prev = all[key];
     const better = isBetter(mode, rec, prev);
     if (better) { all[key] = rec; saveBest(all); }
@@ -127,7 +130,8 @@
     modeGrid.innerHTML = "";
     const best = loadBest();
     MODES.forEach(m => {
-      const b = best[bestKey(m.key, taskSelect.value, speedSelect.value)];
+      const opt = modeOpts[m.key];
+      const b = best[bestKey(m.key, taskSelect.value, opt)];
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "quiz-mode-card";
@@ -136,9 +140,105 @@
         <div class="qm-desc">${m.desc}</div>
         <div class="qm-best">${esc(bestText(m.key, b))}</div>
       `;
-      btn.addEventListener("click", () => startMode(m.key));
+      btn.addEventListener("click", () => renderModeConfig(m.key));
       modeGrid.appendChild(btn);
     });
+  }
+
+  // ==================== モード別設定画面（モードを選んだ直後） ====================
+  function renderModeConfig(modeKey) {
+    stop();
+    lastMode = modeKey;
+    setupEl.classList.add("hidden");
+    const m = MODES.find(x => x.key === modeKey);
+    const opt = modeOpts[modeKey];
+    const best = loadBest();
+
+    const taskRow = m.scope === "task" ? `
+      <div class="cfg-group">
+        <label class="cfg-label" for="cfg-task">対象課題</label>
+        <select id="cfg-task" class="app-select">
+          ${OSCE_TASKS.map(t => `<option value="${t.id}" ${t.id === taskSelect.value ? "selected" : ""}>${esc(t.num)} ${esc(t.title)}</option>`).join("")}
+        </select>
+      </div>` : `<div class="cfg-note">全8課題から出題します</div>`;
+
+    const answerRow = m.hasAnswer ? `
+      <div class="cfg-group">
+        <div class="cfg-label">問題の答え方</div>
+        <div class="cfg-pills" id="cfg-answer-pills">
+          <button type="button" class="cfg-pill ${opt.answer === "choice" ? "active" : ""}" data-val="choice">${modeKey === "kata" ? "3択で選ぶ" : "4択で選ぶ"}</button>
+          <button type="button" class="cfg-pill ${opt.answer === "recall" ? "active" : ""}" data-val="recall">頭で思い浮かべて自己判定</button>
+        </div>
+      </div>` : "";
+
+    const orderRow = m.hasOrder ? `
+      <div class="cfg-group">
+        <div class="cfg-label">出題の順番</div>
+        <div class="cfg-pills" id="cfg-order-pills">
+          <button type="button" class="cfg-pill ${opt.order === "seq" ? "active" : ""}" data-val="seq">はじめから順番</button>
+          <button type="button" class="cfg-pill ${opt.order === "rand" ? "active" : ""}" data-val="rand">ランダム順</button>
+        </div>
+      </div>` : "";
+
+    const speedRow = modeKey !== "order" ? `
+      <div class="cfg-group">
+        <div class="cfg-label">1問あたりの制限時間</div>
+        <div class="cfg-pills" id="cfg-speed-pills">
+          <button type="button" class="cfg-pill ${opt.speed === "normal" ? "active" : ""}" data-val="normal">ふつう（約6秒）</button>
+          <button type="button" class="cfg-pill ${opt.speed === "real" ? "active" : ""}" data-val="real">本番（約3秒）</button>
+          <button type="button" class="cfg-pill ${opt.speed === "slow" ? "active" : ""}" data-val="slow">制限なし</button>
+        </div>
+      </div>` : `<div class="cfg-note">タイムアタック形式で計測します（ミス1回ごとに＋3秒）</div>`;
+
+    area.innerHTML = `
+      <div class="quiz-card">
+        <div class="quiz-play-head">
+          <button class="quit-btn" id="cfg-back" type="button">← モード一覧へ</button>
+          <span class="quiz-num">${esc(m.name)}</span>
+        </div>
+        <p class="cfg-desc">${esc(m.desc)}</p>
+        ${taskRow}
+        ${answerRow}
+        ${orderRow}
+        ${speedRow}
+        <div class="cfg-best" id="cfg-best-text"></div>
+        <button class="timer-btn primary cfg-start-btn" id="cfg-start" type="button">この設定でスタート</button>
+      </div>
+    `;
+
+    function updateBestLine() {
+      const curTaskId = m.scope === "task" ? document.getElementById("cfg-task").value : "all";
+      const b = best[bestKey(modeKey, curTaskId, opt)];
+      document.getElementById("cfg-best-text").textContent = bestText(modeKey, b);
+    }
+
+    document.getElementById("cfg-back").addEventListener("click", renderSetup);
+    if (m.scope === "task") {
+      const sel = document.getElementById("cfg-task");
+      sel.addEventListener("change", () => {
+        taskSelect.value = sel.value;
+        updateBestLine();
+      });
+    }
+
+    function bindPills(containerId, prop) {
+      const wrap = document.getElementById(containerId);
+      if (!wrap) return;
+      wrap.querySelectorAll(".cfg-pill").forEach(btn => {
+        btn.addEventListener("click", () => {
+          opt[prop] = btn.dataset.val;
+          wrap.querySelectorAll(".cfg-pill").forEach(b => b.classList.toggle("active", b === btn));
+          updateBestLine();
+        });
+      });
+    }
+    bindPills("cfg-answer-pills", "answer");
+    bindPills("cfg-order-pills", "order");
+    bindPills("cfg-speed-pills", "speed");
+    updateBestLine();
+
+    document.getElementById("cfg-start").addEventListener("click", () => startMode(modeKey));
+    window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   function renderFlowList() {
@@ -147,7 +247,7 @@
       <div class="quiz-card">
         <div class="quiz-play-head">
           <span class="quiz-num">流れ一覧：${esc(task.num)} ${esc(task.title)}</span>
-          <button class="mini-btn" id="qf-close" type="button">閉じる</button>
+          <button class="quit-btn" id="qf-close" type="button">✕ 閉じる</button>
         </div>
         ${task.chunks.map(c => `
           <div class="flow-chunk">
@@ -166,17 +266,17 @@
     lastMode = key;
     setupEl.classList.add("hidden");
     const task = getTask(taskSelect.value);
-    if (key === "order") startOrder(task);
-    else if (key === "next") startQuestions(key, task, buildNext(task));
-    else if (key === "kata") startQuestions(key, null, buildKata());
-    else if (key === "missing") startQuestions(key, task, buildMissing(task));
-    else if (key === "compare") startQuestions(key, task, buildCompare(task));
+    const opt = Object.assign({}, modeOpts[key]);
+    if (key === "order") startOrder(task, opt);
+    else if (key === "next") startQuestions(key, task, buildNext(task, opt.order === "rand"), opt);
+    else if (key === "kata") startQuestions(key, null, buildKata(), opt);
+    else if (key === "missing") startQuestions(key, task, buildMissing(task), opt);
+    else if (key === "compare") startQuestions(key, task, buildCompare(task), opt);
     window.scrollTo({ top: 0, behavior: "instant" });
   }
 
   // ==================== 問題づくり ====================
-  // B 次なに？：はじめから順に「次の項目」を当てる
-  function buildNext(task) {
+  function buildNext(task, isRandom) {
     const items = flatItems(task);
     const qs = [];
     for (let i = 0; i < items.length - 1; i++) {
@@ -187,17 +287,16 @@
       const wrongs = uniqueTexts(shuffle(near).concat(shuffle(far)), ans.text).slice(0, 3);
       qs.push({
         prompt: `「${cur.text}」の次は？`,
-        tag: `${i + 1}→${i + 2}番目（全${items.length}）`,
+        tag: isRandom ? `${cur.chunkTitle}` : `${i + 1}→${i + 2}番目（全${items.length}）`,
         choices: shuffle([ans.text, ...wrongs]),
         answer: ans.text,
         hint: ans.hint || "",
         itemId: ans.id
       });
     }
-    return qs;
+    return isRandom ? shuffle(qs) : qs;
   }
 
-  // C 型えらび：課題ごとの塊の並びを選ぶ（全8課題）
   function buildKata() {
     return shuffle(OSCE_TASKS).map(task => {
       const mids = task.chunks.filter(c => c.step.startsWith("塊")).map(c => c.title);
@@ -223,12 +322,12 @@
         tag: task.groupLabel,
         choices: shuffle(Array.from(cands)),
         answer: correct,
+        hint: "",
         itemId: null
       };
     });
   }
 
-  // D 抜けさがし：塊から1つ抜けた項目を当てる
   function buildMissing(task) {
     const chunks = task.chunks.filter(c => c.items.length >= 2);
     const all = flatItems(task);
@@ -258,7 +357,6 @@
     });
   }
 
-  // E 課題くらべ：「Yではやらず、Xでやるのは？」
   function buildCompare(task) {
     const qs = [];
     const make = (X, Y) => {
@@ -293,14 +391,14 @@
   }
 
   // ==================== A 順番タップ ====================
-  function startOrder(task) {
+  function startOrder(task, opt) {
     const items = flatItems(task);
-    state = { mode: "order", task, items, pos: 0, misses: 0, missedIds: new Set(), start: performance.now() };
+    state = { mode: "order", task, opt, items, pos: 0, misses: 0, missedIds: new Set(), start: performance.now() };
     area.innerHTML = `
       <div class="quiz-card">
         <div class="quiz-play-head">
           <span class="quiz-num">A 順番タップ：${esc(task.num)} ${esc(task.title)}</span>
-          <button class="mini-btn" id="q-quit" type="button">やめる</button>
+          <button class="quit-btn" id="q-quit" type="button">✕ やめる</button>
         </div>
         <div class="quiz-stats">
           <span id="q-progress">0 / ${items.length}</span>
@@ -311,7 +409,7 @@
         <div class="order-done" id="q-done-list"></div>
         <div class="order-grid" id="q-order-grid"></div>
       </div>`;
-    document.getElementById("q-quit").addEventListener("click", renderSetup);
+    document.getElementById("q-quit").addEventListener("click", () => renderModeConfig("order"));
 
     const grid = document.getElementById("q-order-grid");
     const hintEl = document.getElementById("q-next-hint");
@@ -363,7 +461,7 @@
     const timeMs = performance.now() - state.start;
     const penaltyMs = timeMs + state.misses * 3000;
     const rec = { timeMs, penaltyMs, misses: state.misses, total: state.items.length };
-    const { better, prev } = recordBest("order", state.task.id, rec);
+    const { better, prev } = recordBest("order", state.task.id, state.opt, rec);
     const rows = state.items.map((it, i) => {
       const miss = state.missedIds.has(it.id);
       return `
@@ -381,21 +479,21 @@
     });
   }
 
-  // ==================== B〜E 共通の4択ランナー ====================
-  function startQuestions(modeKey, task, qs) {
+  // ==================== B〜E 共通ランナー ====================
+  function startQuestions(modeKey, task, qs, opt) {
     if (!qs.length) {
       area.innerHTML = `
         <div class="empty-state">
           <strong>この課題では出せる問題がありません</strong>
           別の課題かモードを選んでください。
-          <div style="margin-top:10px;"><button class="mini-btn" id="q-empty-back" type="button">モードを選び直す</button></div>
+          <div style="margin-top:10px;"><button class="quit-btn" id="q-empty-back" type="button">← モードを選び直す</button></div>
         </div>`;
       document.getElementById("q-empty-back").addEventListener("click", renderSetup);
       return;
     }
-    const base = SPEED_SEC[speedSelect.value];
+    const base = SPEED_SEC[opt.speed];
     const limitSec = base ? Math.round(base * (LIMIT_RATE[modeKey] || 1)) : 0;
-    state = { mode: modeKey, task, qs, idx: 0, limitSec, recall: isRecallMode(modeKey), log: [] };
+    state = { mode: modeKey, task, opt, qs, idx: 0, limitSec, recall: opt.answer === "recall", log: [] };
     renderQuestion();
   }
 
@@ -407,7 +505,7 @@
       <div class="quiz-card">
         <div class="quiz-play-head">
           <span class="quiz-num">${m.name}　${state.idx + 1} / ${state.qs.length}</span>
-          <button class="mini-btn" id="q-quit" type="button">やめる</button>
+          <button class="quit-btn" id="q-quit" type="button">✕ やめる</button>
         </div>
         <div class="quiz-stats">
           <span>${esc(q.tag || "")}${state.recall ? "・自己判定" : ""}</span>
@@ -419,7 +517,7 @@
         ${q.sub || ""}
         <div class="quiz-choices" id="q-choices"></div>
       </div>`;
-    document.getElementById("q-quit").addEventListener("click", renderSetup);
+    document.getElementById("q-quit").addEventListener("click", () => renderModeConfig(state.mode));
 
     const choicesEl = document.getElementById("q-choices");
     const qStart = performance.now();
@@ -544,7 +642,7 @@
     const total = state.log.length;
     const timeMs = state.log.reduce((s, l) => s + l.ms, 0);
     const taskId = state.task ? state.task.id : "all";
-    const { better, prev } = recordBest(state.mode, taskId, { correct, total, timeMs });
+    const { better, prev } = recordBest(state.mode, taskId, state.opt, { correct, total, timeMs });
     const m = MODES.find(x => x.key === state.mode);
     const rows = state.log.map(l => `
       <div class="result-row ${l.ok ? "ok" : "ng"}">
@@ -576,7 +674,8 @@
         ${better ? `<div class="best-badge">★ 自己ベスト更新！</div>` : `<div class="best-prev">これまでの${esc(prevText)}</div>`}
         <div class="quiz-result-actions">
           ${uniqWeak.length ? `<button class="mini-btn danger-outline" id="qr-weak" type="button">間違えた項目を弱点へ（${uniqWeak.length}件）</button>` : ""}
-          <button class="mini-btn" id="qr-modes" type="button">モードを選び直す</button>
+          <button class="mini-btn" id="qr-cfg" type="button">設定を変える</button>
+          <button class="mini-btn" id="qr-modes" type="button">モード一覧へ</button>
           <button class="timer-btn primary" id="qr-retry" type="button">もう1回</button>
         </div>
         <h4 class="result-heading">全問の一覧</h4>
@@ -591,6 +690,7 @@
         showToast(added > 0 ? `${added}件を弱点に保存しました` : "すでに弱点に登録済みです");
       });
     }
+    document.getElementById("qr-cfg").addEventListener("click", () => renderModeConfig(lastMode));
     document.getElementById("qr-modes").addEventListener("click", renderSetup);
     document.getElementById("qr-retry").addEventListener("click", () => startMode(lastMode));
   }
@@ -603,8 +703,6 @@
     taskSelect.appendChild(opt);
   });
   taskSelect.addEventListener("change", renderSetup);
-  speedSelect.addEventListener("change", renderSetup);
-  if (answerSelect) answerSelect.addEventListener("change", renderSetup);
   listBtn.addEventListener("click", renderFlowList);
   ["brand-home", "nav-weak-btn", "btn-test-back"].forEach(id => {
     const el = document.getElementById(id);
@@ -627,42 +725,6 @@
     taskSelect.value = params.get("task");
     renderSetup();
   }
-
-  // 自動チェック用（?selftest=1）：全課題・全モードの問題を作って検査
-  if (params.get("selftest") === "1") {
-    const report = { errors: [], counts: {} };
-    const check = (label, qs, nChoices) => {
-      report.counts[label] = qs.length;
-      if (!qs.length) report.errors.push(`${label}: 問題0件`);
-      qs.forEach((q, i) => {
-        if (q.choices.length !== nChoices) report.errors.push(`${label}#${i}: 選択肢${q.choices.length}個`);
-        if (new Set(q.choices).size !== q.choices.length) report.errors.push(`${label}#${i}: 選択肢が重複`);
-        if (!q.choices.includes(q.answer)) report.errors.push(`${label}#${i}: 正解が選択肢にない`);
-      });
-    };
-    for (let r = 0; r < 20; r++) {
-      OSCE_TASKS.forEach(t => {
-        check(`next:${t.id}`, buildNext(t), 4);
-        check(`missing:${t.id}`, buildMissing(t), 4);
-        check(`compare:${t.id}`, buildCompare(t), 4);
-      });
-      check("kata:all", buildKata(), 3);
-    }
-    // E の正解が相手の課題に本当に無いかを確認
-    OSCE_TASKS.forEach(t => {
-      buildCompare(t).forEach((q, i) => {
-        const m = q.prompt.match(/^(課題 \d)（.*?）ではやらず、(課題 \d)/);
-        const Y = OSCE_TASKS.find(x => x.num === m[1]);
-        const X = OSCE_TASKS.find(x => x.num === m[2]);
-        if (flatItems(Y).some(y => normText(y.text) === normText(q.answer))) report.errors.push(`compare:${t.id}#${i}: 正解が相手課題にもある`);
-        if (!flatItems(X).some(x => x.text === q.answer)) report.errors.push(`compare:${t.id}#${i}: 正解が元課題にない`);
-      });
-    });
-    const pre = document.createElement("pre");
-    pre.id = "selftest";
-    pre.textContent = JSON.stringify(report);
-    document.body.appendChild(pre);
-  }
-
-  if (params.get("qmode")) startMode(params.get("qmode"));
+  if (params.get("cfg")) renderModeConfig(params.get("cfg"));
+  else if (params.get("qmode")) startMode(params.get("qmode"));
 })();
