@@ -19,6 +19,10 @@
         </div>
       </div>
       <div class="header-actions">
+        <button class="pill-btn test-pill" id="nav-test-btn" type="button">
+          <span aria-hidden="true">◎</span>
+          <span>1人テスト</span>
+        </button>
         <button class="pill-btn" id="nav-weak-btn" type="button">
           <span class="badge-icon" aria-hidden="true">!</span>
           <span>よく抜ける</span>
@@ -85,6 +89,7 @@
           <span class="task-type-badge" id="practice-type-badge">聞く系</span>
           <h2 id="practice-title"></h2>
         </div>
+        <button class="mini-btn test-jump-btn" id="btn-practice-to-test" type="button">◎ 声出しテスト</button>
       </div>
 
       <!-- モード切替タブ -->
@@ -160,6 +165,112 @@
       <div class="weak-list" id="weak-list"></div>
     </section>
 
+    <!-- ==================== 1人テスト画面 ==================== -->
+    <section id="view-test" class="view" aria-label="1人テスト画面">
+      <div class="practice-top">
+        <button class="back-btn" id="btn-test-back" type="button">← 一覧へ</button>
+        <div class="practice-title-wrap">
+          <span class="task-type-badge badge-test">1人テスト</span>
+          <h2>声出し判定・4択・見返し録画</h2>
+        </div>
+      </div>
+
+      <!-- 3つのテスト切替タブ -->
+      <div class="test-mode-tabs" role="tablist" aria-label="テスト種類">
+        <button class="test-mode-tab active" data-test-tab="voice" role="tab" aria-selected="true" type="button">
+          ① 声出し自動判定
+        </button>
+        <button class="test-mode-tab" data-test-tab="quiz" role="tab" aria-selected="false" type="button">
+          ② 4択クイズ
+        </button>
+        <button class="test-mode-tab" data-test-tab="record" role="tab" aria-selected="false" type="button">
+          ③ 動画・音声見返し
+        </button>
+      </div>
+
+      <!-- パネル①：声出し自動判定テスト -->
+      <div id="test-panel-voice" class="test-panel">
+        <div class="test-control-card">
+          <div class="test-select-row">
+            <label for="voice-task-select">テストする課題：</label>
+            <select id="voice-task-select" class="app-select"></select>
+          </div>
+          <div class="voice-bar">
+            <span class="timer-display" id="voice-timer">05:00</span>
+            <div class="timer-controls">
+              <button class="timer-btn primary" id="voice-start-btn" type="button">● マイク開始（5分計測）</button>
+              <button class="timer-btn" id="voice-reset-btn" type="button">リセット</button>
+            </div>
+          </div>
+          <p class="voice-status" id="voice-status">待機中（押すと5分タイマーと音声判定が始まります）</p>
+          <div class="voice-transcript-box">
+            <div class="voice-transcript-label">認識されたあなたの言葉（リアルタイム）</div>
+            <div class="voice-transcript-text" id="voice-transcript">マイク開始を押して、本番どおりに声に出して話してください。</div>
+          </div>
+        </div>
+
+        <div class="progress-row" style="margin-top:14px;">
+          <div class="progress-text" id="voice-score-text">スコア：0 / 0 項目（0%）</div>
+          <button class="mini-btn danger-outline" id="voice-send-weak-btn" type="button">言えなかった項目を弱点へ</button>
+        </div>
+        <p class="voice-tip">※ 言い回しで自動反応しなかった項目は、タップで「手動OK」に直せます。</p>
+
+        <div class="voice-items" id="voice-items"></div>
+      </div>
+
+      <!-- パネル②：4択スピードクイズ -->
+      <div id="test-panel-quiz" class="test-panel hidden">
+        <div class="test-control-card">
+          <div class="test-select-row">
+            <label for="quiz-scope-select">出題範囲：</label>
+            <select id="quiz-scope-select" class="app-select"></select>
+            <button class="timer-btn primary" id="quiz-start-btn" type="button">10問スタート</button>
+          </div>
+          <p class="voice-status">電車やスキマ時間用。塊あて・個数あて・違いあてをランダム出題します。</p>
+        </div>
+        <div id="quiz-area" class="quiz-area">
+          <div class="empty-state">
+            <strong>「10問スタート」を押して開始</strong>
+            声を出せない場所でも、スマホでポチポチ確認できます。
+          </div>
+        </div>
+      </div>
+
+      <!-- パネル③：自撮り動画・音声チェック -->
+      <div id="test-panel-record" class="test-panel hidden">
+        <div class="test-control-card">
+          <div class="test-select-row">
+            <label for="rec-kind-select">記録タイプ：</label>
+            <select id="rec-kind-select" class="app-select">
+              <option value="video">自撮り動画（表情・目線・声を確認）</option>
+              <option value="audio">音声だけ（声の速さ・大きさを確認）</option>
+            </select>
+          </div>
+          <div class="voice-bar">
+            <span class="timer-display" id="rec-timer">00:00</span>
+            <div class="timer-controls">
+              <button class="timer-btn primary" id="rec-start-btn" type="button">● 録画・録音開始</button>
+              <button class="timer-btn" id="rec-stop-btn" type="button" disabled>■ 停止して見返す</button>
+            </div>
+          </div>
+          <p class="voice-status" id="rec-status">待機中（カメラやマイクのデータは外部に送られません）</p>
+          <video id="rec-preview-video" class="rec-video hidden" autoplay muted playsinline></video>
+        </div>
+
+        <div id="rec-playback-wrap" class="rec-playback-wrap hidden">
+          <h3 class="rec-playback-title">撮った動画・音声を見返す</h3>
+          <video id="rec-playback-video" class="rec-video hidden" controls playsinline></video>
+          <audio id="rec-playback-audio" class="rec-audio hidden" controls></audio>
+          <div class="rec-self-check">
+            <div class="rec-self-title">見返しチェック（気になったらもう1回！）</div>
+            <label class="attitude-item"><input type="checkbox"><span>笑顔・アイコンタクト（画面を見て話せている）</span></label>
+            <label class="attitude-item"><input type="checkbox"><span>早口になりすぎていない・声が聞き取りやすい</span></label>
+            <label class="attitude-item"><input type="checkbox"><span>共感のひと言やクッション言葉を挟めている</span></label>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <!-- トースト通知 -->
@@ -167,5 +278,6 @@
 
   <script src="data.js"></script>
   <script src="app.js"></script>
+  <script src="test.js"></script>
 </body>
 </html>

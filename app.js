@@ -90,7 +90,7 @@ function countTaskWeak(task) {
 
 // ==================== 画面切替 ====================
 function showView(target) {
-  [viewHome, viewPractice, viewWeak].forEach(v => v.classList.remove("active"));
+  document.querySelectorAll(".view").forEach(v => v.classList.remove("active"));
   target.classList.add("active");
   window.scrollTo({ top: 0, behavior: "instant" });
 }
