@@ -1,36 +1,20 @@
-// スピード小テスト（① 1分フラッシュ / ② 抜けさがし の2モード）
+// スピード小テスト（① 1分フラッシュ / ② 抜けさがし：最初の画面で課題・制限時間・答え方をすべて選んで即開始）
 (function () {
   const BEST_KEY = "osce_best_v3";
-  const MODES = [
-    {
-      key: "flash",
-      name: "① 1分フラッシュ（おすすめ）",
-      desc: "塊や「違い」のお題が次々出る。頭で全部思い浮かべて、抜けた項目だけチェック"
-    },
-    {
-      key: "missing",
-      name: "② 抜けさがし（スキマ時間用）",
-      desc: "塊や流れの中で1つだけ「？？？」になった項目を当てる（自己判定・4択を選べる）"
-    }
-  ];
-
-  // モードごとの直近の設定
-  const modeOpts = {
-    flash: { scope: "all", speed: "normal" },
-    missing: { scope: "task", answer: "recall", speed: "normal" }
-  };
 
   const FLASH_SEC = { slow: 0, normal: 12, real: 8 };
   const MISSING_SEC = { slow: 0, normal: 6, real: 3 };
 
   const taskSelect = document.getElementById("quiz-task-select");
+  const speedPillsWrap = document.getElementById("quiz-speed-pills");
   const listBtn = document.getElementById("quiz-list-btn");
   const setupEl = document.getElementById("quiz-setup");
   const modeGrid = document.getElementById("quiz-mode-grid");
   const area = document.getElementById("quiz-area");
 
+  let currentSpeed = "normal"; // "normal" | "real" | "slow"
   let state = null;
-  let lastMode = null;
+  let lastRun = null; // { mode: "flash"|"missing", answer: "recall"|"choice" }
   let isFlowListOpen = false;
   let tickId = null;
   let advanceId = null;
@@ -48,7 +32,9 @@
     return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   }
   function findTask(id) { return OSCE_TASKS.find(t => t.id === id) || null; }
-  function getTask(id) { return findTask(id) || OSCE_TASKS[0]; }
+  function getSelectedTaskOrNull() {
+    return taskSelect.value === "all" ? null : (findTask(taskSelect.value) || OSCE_TASKS[0]);
+  }
   function flatItems(task) {
     const out = [];
     task.chunks.forEach(c => c.items.forEach(i => out.push(Object.assign({}, i, { chunkTitle: c.title, chunkStep: c.step }))));
@@ -66,6 +52,15 @@
   function fmtMs(ms) {
     const s = ms / 1000;
     return s < 60 ? `${s.toFixed(1)}秒` : `${Math.floor(s / 60)}分${Math.round(s % 60)}秒`;
+  }
+
+  function currentOpt(answer) {
+    const isAll = taskSelect.value === "all";
+    return {
+      scope: isAll ? "all" : "task",
+      speed: currentSpeed,
+      answer: answer || "recall"
+    };
   }
 
   // ==================== 自己ベスト（端末保存） ====================
@@ -91,7 +86,7 @@
   function bestText(b) {
     if (!b) return "記録なし";
     const pct = Math.round((b.correct / Math.max(1, b.total)) * 100);
-    return `自己ベスト ${b.correct}/${b.total}（${pct}%）・${fmtMs(b.timeMs)}`;
+    return `${b.correct}/${b.total}（${pct}%）・${fmtMs(b.timeMs)}`;
   }
   function recordBest(mode, taskId, opt, rec) {
     const all = loadBest();
@@ -106,7 +101,7 @@
     return { better, isFirstRecord, prev };
   }
 
-  // ==================== 停止・モード選択画面 ====================
+  // ==================== 停止・1画面セットアップ描画 ====================
   function stop() {
     if (tickId) { clearInterval(tickId); tickId = null; }
     if (advanceId) { clearTimeout(advanceId); advanceId = null; }
@@ -121,150 +116,94 @@
       area.innerHTML = "";
     }
     modeGrid.innerHTML = "";
-    const best = loadBest();
 
-    MODES.forEach(m => {
-      const opt = modeOpts[m.key];
-      const scopeHint = opt.scope === "all" ? "［全8課題ランダム］" : `［${getTask(taskSelect.value).num}］`;
-      const b = best[bestKey(m.key, taskSelect.value, opt)];
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "quiz-mode-card";
-      btn.innerHTML = `
-        <div class="qm-name">${m.name}</div>
-        <div class="qm-desc">${m.desc}</div>
-        <div class="qm-best">${esc(scopeHint)} ${esc(bestText(b))}</div>
-      `;
-      btn.addEventListener("click", () => renderModeConfig(m.key));
-      modeGrid.appendChild(btn);
-    });
+    const best = loadBest();
+    const selTask = getSelectedTaskOrNull();
+    const scopeId = selTask ? selTask.id : "all";
+    const scopeLabel = selTask ? `${selTask.num} ${selTask.title}` : "全8課題からランダム";
+
+    const flashSec = FLASH_SEC[currentSpeed];
+    const missSec = MISSING_SEC[currentSpeed];
+    const flashTimeLabel = flashSec ? `1問 ${flashSec}秒` : "時間制限なし";
+    const missTimeLabel = missSec ? `1問 ${missSec}秒` : "時間制限なし";
+
+    const bFlash = best[bestKey("flash", scopeId, currentOpt("recall"))];
+    const bMissRecall = best[bestKey("missing", scopeId, currentOpt("recall"))];
+    const bMissChoice = best[bestKey("missing", scopeId, currentOpt("choice"))];
+
+    // カード①：1分フラッシュ（1タップ即開始）
+    const flashCard = document.createElement("div");
+    flashCard.className = "quiz-mode-card";
+    flashCard.innerHTML = `
+      <div>
+        <div class="qm-name">① 1分フラッシュ（おすすめ）</div>
+        <div class="qm-desc">塊や「違い」のお題が次々出る。頭で全部思い浮かべて、抜けた項目だけチェック（${esc(flashTimeLabel)}）</div>
+      </div>
+      <div class="qm-best-grid">
+        <span>対象：${esc(scopeLabel)}</span>
+        <span>自己ベスト：${esc(bestText(bFlash))}</span>
+      </div>
+      <div class="qm-start-row">
+        <button type="button" class="qm-start-btn" id="btn-start-flash">▶ 1分フラッシュを始める</button>
+      </div>
+    `;
+    flashCard.querySelector("#btn-start-flash").addEventListener("click", () => startMode("flash", "recall"));
+    modeGrid.appendChild(flashCard);
+
+    // カード②：抜けさがし（自己判定 / 4択 をその場で1タップ即開始）
+    const missCard = document.createElement("div");
+    missCard.className = "quiz-mode-card card-missing";
+    missCard.innerHTML = `
+      <div>
+        <div class="qm-name" style="color:var(--teal);">② 抜けさがし（スキマ時間用）</div>
+        <div class="qm-desc">塊や流れの中で1つだけ「？？？」になった項目を当てる（${esc(missTimeLabel)}）</div>
+      </div>
+      <div class="qm-best-grid">
+        <span>自己判定ベスト：${esc(bestText(bMissRecall))}</span>
+        <span>4択ベスト：${esc(bestText(bMissChoice))}</span>
+      </div>
+      <div class="qm-start-row two-cols">
+        <button type="button" class="qm-start-btn teal" id="btn-start-miss-recall">▶ 自己判定で始める</button>
+        <button type="button" class="qm-start-btn outline" id="btn-start-miss-choice">▶ 4択で始める</button>
+      </div>
+    `;
+    missCard.querySelector("#btn-start-miss-recall").addEventListener("click", () => startMode("missing", "recall"));
+    missCard.querySelector("#btn-start-miss-choice").addEventListener("click", () => startMode("missing", "choice"));
+    modeGrid.appendChild(missCard);
 
     if (keepFlowOpen && isFlowListOpen) {
       renderFlowList(false);
     }
   }
 
-  // ==================== モード別設定画面 ====================
-  function renderModeConfig(modeKey) {
-    const m = MODES.find(x => x.key === modeKey);
-    if (!m) {
-      renderSetup();
-      return;
-    }
-    stop();
-    isFlowListOpen = false;
-    lastMode = modeKey;
-    setupEl.classList.add("hidden");
-    const opt = modeOpts[modeKey];
-    const best = loadBest();
-
-    const scopeRow = `
-      <div class="cfg-group">
-        <div class="cfg-label">出題範囲</div>
-        <div class="cfg-pills" id="cfg-scope-pills">
-          <button type="button" class="cfg-pill ${opt.scope === "all" ? "active" : ""}" data-val="all">全8課題からランダム</button>
-          <button type="button" class="cfg-pill ${opt.scope === "task" ? "active" : ""}" data-val="task">選んだ1課題だけ</button>
-        </div>
-      </div>
-      <div class="cfg-group ${opt.scope === "all" ? "hidden" : ""}" id="cfg-task-wrap">
-        <label class="cfg-label" for="cfg-task">対象課題</label>
-        <select id="cfg-task" class="app-select">
-          ${OSCE_TASKS.map(t => `<option value="${t.id}" ${t.id === taskSelect.value ? "selected" : ""}>${esc(t.num)} ${esc(t.title)}</option>`).join("")}
-        </select>
-      </div>`;
-
-    const answerRow = modeKey === "missing" ? `
-      <div class="cfg-group">
-        <div class="cfg-label">問題の答え方</div>
-        <div class="cfg-pills" id="cfg-answer-pills">
-          <button type="button" class="cfg-pill ${opt.answer === "recall" ? "active" : ""}" data-val="recall">頭で思い浮かべて自己判定</button>
-          <button type="button" class="cfg-pill ${opt.answer === "choice" ? "active" : ""}" data-val="choice">4択で選ぶ</button>
-        </div>
-      </div>` : "";
-
-    const speedLabels = modeKey === "flash"
-      ? ["ふつう（1問12秒）", "本番（1問8秒）", "制限なし"]
-      : ["ふつう（約6秒）", "本番（約3秒）", "制限なし"];
-
-    const speedRow = `
-      <div class="cfg-group">
-        <div class="cfg-label">1問あたりの制限時間</div>
-        <div class="cfg-pills" id="cfg-speed-pills">
-          <button type="button" class="cfg-pill ${opt.speed === "normal" ? "active" : ""}" data-val="normal">${speedLabels[0]}</button>
-          <button type="button" class="cfg-pill ${opt.speed === "real" ? "active" : ""}" data-val="real">${speedLabels[1]}</button>
-          <button type="button" class="cfg-pill ${opt.speed === "slow" ? "active" : ""}" data-val="slow">${speedLabels[2]}</button>
-        </div>
-      </div>`;
-
-    area.innerHTML = `
-      <div class="quiz-card">
-        <div class="quiz-play-head">
-          <button class="quit-btn" id="cfg-back" type="button">← モード一覧へ</button>
-          <span class="quiz-num">${esc(m.name)}</span>
-        </div>
-        <p class="cfg-desc">${esc(m.desc)}</p>
-        ${scopeRow}
-        ${answerRow}
-        ${speedRow}
-        <div class="cfg-best" id="cfg-best-text"></div>
-        <button class="timer-btn primary cfg-start-btn" id="cfg-start" type="button">この設定でスタート</button>
-      </div>
-    `;
-
-    function updateBestLine() {
-      const taskWrap = document.getElementById("cfg-task-wrap");
-      if (taskWrap) taskWrap.classList.toggle("hidden", opt.scope === "all");
-      const curTaskId = opt.scope === "all" ? "all" : document.getElementById("cfg-task").value;
-      const b = best[bestKey(modeKey, curTaskId, opt)];
-      document.getElementById("cfg-best-text").textContent = bestText(b);
-    }
-
-    document.getElementById("cfg-back").addEventListener("click", () => renderSetup(false));
-    const sel = document.getElementById("cfg-task");
-    sel.addEventListener("change", () => {
-      taskSelect.value = sel.value;
-      if (typeof window.__osceSyncTestTask === "function") {
-        window.__osceSyncTestTask(sel.value, "quiz");
-      }
-      updateBestLine();
-    });
-
-    function bindPills(containerId, prop) {
-      const wrap = document.getElementById(containerId);
-      if (!wrap) return;
-      wrap.querySelectorAll(".cfg-pill").forEach(btn => {
-        btn.addEventListener("click", () => {
-          opt[prop] = btn.dataset.val;
-          wrap.querySelectorAll(".cfg-pill").forEach(b => b.classList.toggle("active", b === btn));
-          updateBestLine();
-        });
-      });
-    }
-    bindPills("cfg-scope-pills", "scope");
-    bindPills("cfg-answer-pills", "answer");
-    bindPills("cfg-speed-pills", "speed");
-    updateBestLine();
-
-    document.getElementById("cfg-start").addEventListener("click", () => startMode(modeKey));
-    window.scrollTo(0, 0);
-  }
-
   function renderFlowList(shouldScroll) {
     isFlowListOpen = true;
-    const task = getTask(taskSelect.value);
+    const selTask = getSelectedTaskOrNull();
+    const tasksToShow = selTask ? [selTask] : OSCE_TASKS;
+    const heading = selTask
+      ? `流れ一覧：${esc(selTask.num)} ${esc(selTask.title)}`
+      : "流れ一覧：全8課題の塊まとめ";
+
+    const bodyHtml = tasksToShow.map(task => {
+      const taskHead = selTask
+        ? ""
+        : `<div style="font-weight:900;color:var(--navy);margin-top:12px;padding-bottom:4px;border-bottom:1.5px solid var(--border);">${esc(task.num)} ${esc(task.title)}</div>`;
+      return taskHead + task.chunks.map(c => `
+        <div class="flow-chunk">
+          <div class="flow-chunk-head">${esc(c.step)}：${esc(c.title)}（${c.items.length}つ）</div>
+          <ol class="flow-items">
+            ${c.items.map(i => `<li>${i.isDiff ? `<span class="diff-inline-tag">${esc(i.diffTag)}</span>` : ""}${esc(i.text)}</li>`).join("")}
+          </ol>
+        </div>`).join("");
+    }).join("");
+
     area.innerHTML = `
       <div class="quiz-card">
         <div class="quiz-play-head">
-          <span class="quiz-num">流れ一覧：${esc(task.num)} ${esc(task.title)}</span>
+          <span class="quiz-num">${heading}</span>
           <button class="quit-btn" id="qf-close" type="button">✕ 閉じる</button>
         </div>
-        ${task.chunks.map(c => `
-          <div class="flow-chunk">
-            <div class="flow-chunk-head">${esc(c.step)}：${esc(c.title)}（${c.items.length}つ）</div>
-            <ol class="flow-items">
-              ${c.items.map(i => `<li>${i.isDiff ? `<span class="diff-inline-tag">${esc(i.diffTag)}</span>` : ""}${esc(i.text)}</li>`).join("")}
-            </ol>
-          </div>`).join("")}
+        ${bodyHtml}
       </div>`;
     document.getElementById("qf-close").addEventListener("click", () => {
       isFlowListOpen = false;
@@ -275,19 +214,20 @@
     }
   }
 
-  function startMode(key) {
-    if (!MODES.some(x => x.key === key)) {
+  function startMode(key, answerType) {
+    if (key !== "flash" && key !== "missing") {
       renderSetup(false);
       return;
     }
     stop();
     isFlowListOpen = false;
-    lastMode = key;
+    const ans = answerType === "choice" ? "choice" : "recall";
+    lastRun = { mode: key, answer: ans };
     setupEl.classList.add("hidden");
-    const opt = Object.assign({}, modeOpts[key]);
-    const task = opt.scope === "all" ? null : getTask(taskSelect.value);
+    const opt = currentOpt(ans);
+    const task = getSelectedTaskOrNull();
     if (key === "flash") startFlash(task, opt);
-    else if (key === "missing") startMissing(task, opt);
+    else startMissing(task, opt);
     window.scrollTo(0, 0);
   }
 
@@ -372,7 +312,7 @@
         </div>
       </div>`;
 
-    document.getElementById("q-quit").addEventListener("click", () => renderModeConfig("flash"));
+    document.getElementById("q-quit").addEventListener("click", () => renderSetup(false));
 
     const qStart = performance.now();
     let revealed = false;
@@ -485,7 +425,7 @@
       title: `① 1分フラッシュ：${state.task ? `${state.task.num} ${state.task.title}` : "全8課題ランダム"}`,
       scoreLine: `${correct} / ${totalItems} チェック言えた（${pct}%）`,
       subLine: `合計 ${fmtMs(timeMs)}（${state.log.length}お題）`,
-      better, isFirstRecord, prevText: bestText(prev),
+      better, isFirstRecord, prevText: `自己ベスト ${bestText(prev)}`,
       rows: rows.join(""),
       weakIds
     });
@@ -573,7 +513,7 @@
         ${q.sub}
         <div class="quiz-choices" id="q-choices"></div>
       </div>`;
-    document.getElementById("q-quit").addEventListener("click", () => renderModeConfig("missing"));
+    document.getElementById("q-quit").addEventListener("click", () => renderSetup(false));
 
     const choicesEl = document.getElementById("q-choices");
     const qStart = performance.now();
@@ -697,10 +637,10 @@
       </div>`).join("");
     const weakIds = state.log.filter(l => !l.ok && l.q.itemId).map(l => l.q.itemId);
     renderResult({
-      title: `② 抜けさがし：${state.task ? `${state.task.num} ${state.task.title}` : "全8課題ランダム"}`,
+      title: `② 抜けさがし（${state.recall ? "自己判定" : "4択"}）：${state.task ? `${state.task.num} ${state.task.title}` : "全8課題ランダム"}`,
       scoreLine: `${correct} / ${total} 問正解　${fmtMs(timeMs)}`,
       subLine: `1問あたり ${fmtMs(timeMs / Math.max(1, total))}`,
-      better, isFirstRecord, prevText: bestText(prev),
+      better, isFirstRecord, prevText: `自己ベスト ${bestText(prev)}`,
       rows, weakIds
     });
   }
@@ -722,9 +662,8 @@
         ${badgeHtml}
         <div class="quiz-result-actions">
           ${uniqWeak.length ? `<button class="mini-btn danger-outline" id="qr-weak" type="button">抜けた項目を弱点へ（${uniqWeak.length}件）</button>` : ""}
-          <button class="mini-btn" id="qr-cfg" type="button">設定を変える</button>
-          <button class="mini-btn" id="qr-modes" type="button">モード一覧へ</button>
-          <button class="timer-btn primary" id="qr-retry" type="button">もう1回</button>
+          <button class="mini-btn" id="qr-modes" type="button">条件・モード選択へ</button>
+          <button class="timer-btn primary" id="qr-retry" type="button">同じ条件でもう1回</button>
         </div>
         <h4 class="result-heading">全問の一覧</h4>
         <div class="result-list">${rows}</div>
@@ -738,12 +677,20 @@
         showToast(added > 0 ? `${added}件を弱点に保存しました` : "すでに弱点に登録済みです");
       });
     }
-    document.getElementById("qr-cfg").addEventListener("click", () => renderModeConfig(lastMode));
     document.getElementById("qr-modes").addEventListener("click", () => renderSetup(false));
-    document.getElementById("qr-retry").addEventListener("click", () => startMode(lastMode));
+    document.getElementById("qr-retry").addEventListener("click", () => {
+      if (lastRun) startMode(lastRun.mode, lastRun.answer);
+      else renderSetup(false);
+    });
   }
 
   // ==================== 初期化 ====================
+  // 1つのプルダウンで「全8課題からランダム」も「課題1〜8」も直接選べるようにする
+  const allOpt = document.createElement("option");
+  allOpt.value = "all";
+  allOpt.textContent = "全8課題からランダム";
+  taskSelect.appendChild(allOpt);
+
   OSCE_TASKS.forEach(t => {
     const opt = document.createElement("option");
     opt.value = t.id;
@@ -751,15 +698,25 @@
     taskSelect.appendChild(opt);
   });
 
+  // 初期値：課題1（または練習中なら後続の setTask でその課題に切り替わる）
+  taskSelect.value = OSCE_TASKS[0].id;
+
   taskSelect.addEventListener("change", () => {
-    // 課題プルダウンを手動変更したら「選んだ1課題だけ」に揃えて迷いを防ぐ
-    modeOpts.flash.scope = "task";
-    modeOpts.missing.scope = "task";
-    if (typeof window.__osceSyncTestTask === "function") {
+    if (taskSelect.value !== "all" && typeof window.__osceSyncTestTask === "function") {
       window.__osceSyncTestTask(taskSelect.value, "quiz");
     }
     renderSetup(true);
   });
+
+  if (speedPillsWrap) {
+    speedPillsWrap.querySelectorAll(".cfg-pill").forEach(btn => {
+      btn.addEventListener("click", () => {
+        currentSpeed = btn.dataset.speed || "normal";
+        speedPillsWrap.querySelectorAll(".cfg-pill").forEach(b => b.classList.toggle("active", b === btn));
+        renderSetup(isFlowListOpen);
+      });
+    });
+  }
 
   listBtn.addEventListener("click", () => {
     if (isFlowListOpen) {
@@ -777,13 +734,9 @@
   window.OSCEQuiz = {
     stop,
     reset: () => renderSetup(false),
-    setTask(id, focusSingleTask) {
-      if (id && findTask(id)) {
+    setTask(id) {
+      if (id === "all" || (id && findTask(id))) {
         taskSelect.value = id;
-        if (focusSingleTask) {
-          modeOpts.flash.scope = "task";
-          modeOpts.missing.scope = "task";
-        }
       }
       if (!state) renderSetup(isFlowListOpen);
     }
@@ -792,12 +745,20 @@
   renderSetup(false);
 
   const params = new URLSearchParams(location.search);
-  if (params.get("task") && findTask(params.get("task"))) {
-    taskSelect.value = params.get("task");
-    modeOpts.flash.scope = "task";
-    modeOpts.missing.scope = "task";
+  const qTask = params.get("task");
+  if (qTask === "all" || (qTask && findTask(qTask))) {
+    taskSelect.value = qTask;
     renderSetup(false);
   }
-  if (params.get("cfg")) renderModeConfig(params.get("cfg"));
-  else if (params.get("qmode")) startMode(params.get("qmode"));
+  const qSpeed = params.get("speed");
+  if (qSpeed && ["normal", "real", "slow"].includes(qSpeed)) {
+    currentSpeed = qSpeed;
+    if (speedPillsWrap) {
+      speedPillsWrap.querySelectorAll(".cfg-pill").forEach(b => b.classList.toggle("active", b.dataset.speed === qSpeed));
+    }
+    renderSetup(false);
+  }
+  if (params.get("qmode")) {
+    startMode(params.get("qmode"), params.get("ans") || "recall");
+  }
 })();

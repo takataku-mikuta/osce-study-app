@@ -10,7 +10,7 @@
   <link rel="manifest" href="manifest.json">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <title>オスキー かたまり練習アプリ</title>
-  <link rel="stylesheet" href="style.css?v=20261207e">
+  <link rel="stylesheet" href="style.css?v=20261207f">
 </head>
 <body>
 
@@ -257,7 +257,15 @@
               <select id="quiz-task-select" class="app-select"></select>
               <button class="mini-btn" id="quiz-list-btn" type="button">流れ一覧を見る</button>
             </div>
-            <p class="voice-status">まずは下の2つから選んでください。モードごとにスピードや答え方を選べます。</p>
+            <div class="quiz-speed-row">
+              <span class="quiz-speed-label">制限時間：</span>
+              <div class="cfg-pills quiz-speed-pills" id="quiz-speed-pills" role="group" aria-label="1問あたりの制限時間">
+                <button type="button" class="cfg-pill active" data-speed="normal">ふつう</button>
+                <button type="button" class="cfg-pill" data-speed="real">速め</button>
+                <button type="button" class="cfg-pill" data-speed="slow">制限なし</button>
+              </div>
+            </div>
+            <p class="voice-status">課題と制限時間を選んだら、下のボタンを押すとすぐ始まります。</p>
           </div>
           <div class="quiz-mode-grid" id="quiz-mode-grid"></div>
         </div>
@@ -314,9 +322,9 @@
   <!-- トースト通知 -->
   <div class="toast hidden" id="toast" role="status" aria-live="polite"></div>
 
-  <script src="data.js?v=20261207e"></script>
-  <script src="app.js?v=20261207e"></script>
-  <script src="test.js?v=20261207e"></script>
-  <script src="quiz.js?v=20261207e"></script>
+  <script src="data.js?v=20261207f"></script>
+  <script src="app.js?v=20261207f"></script>
+  <script src="test.js?v=20261207f"></script>
+  <script src="quiz.js?v=20261207f"></script>
 </body>
 </html>

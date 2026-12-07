@@ -1473,6 +1473,32 @@ label,
 }
 
 /* ==================== スピード小テスト ==================== */
+.quiz-speed-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.quiz-speed-label {
+  font-size: 13.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.quiz-speed-pills {
+  flex: 1;
+  min-width: 220px;
+}
+
+.quiz-speed-pills .cfg-pill {
+  min-width: 72px;
+  min-height: 38px;
+  padding: 6px 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
 .quiz-mode-grid {
   display: grid;
   grid-template-columns: 1fr;
@@ -1487,15 +1513,67 @@ label,
   border: 1.5px solid var(--border);
   border-left: 5px solid var(--navy);
   border-radius: var(--radius);
-  padding: 12px 14px;
-  cursor: pointer;
+  padding: 14px;
   box-shadow: var(--shadow);
   font-family: inherit;
   color: var(--text);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.quiz-mode-card:active {
-  transform: scale(0.985);
+.quiz-mode-card.card-missing {
+  border-left-color: var(--teal);
+}
+
+.qm-start-row {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.qm-start-row.two-cols {
+  grid-template-columns: 1fr 1fr;
+}
+
+.qm-start-btn {
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1.5px solid var(--navy);
+  background: var(--navy);
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: center;
+}
+
+.qm-start-btn.teal {
+  background: var(--teal);
+  border-color: var(--teal);
+}
+
+.qm-start-btn.outline {
+  background: var(--teal-soft);
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+.qm-start-btn:active {
+  transform: scale(0.98);
+}
+
+.qm-best-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
 }
 
 .qm-name {
